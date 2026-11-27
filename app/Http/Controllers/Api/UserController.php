@@ -176,6 +176,8 @@ class UserController extends Controller
             // "All notifications": other people's schedules too
             'all_email_notification' => ['sometimes', 'boolean'],
             'all_push_notification' => ['sometimes', 'boolean'],
+            // reminder pushes while an important notification is unread (config/reminders.php)
+            'push_reminders' => ['sometimes', 'boolean'],
             // The emails that can wait: each right away, or in a summary twice / once a day
             'email_digest' => ['sometimes', Rule::enum(\App\Enums\DigestFrequency::class)],
             // Changing the password or the email proves knowledge of the current password

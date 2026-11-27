@@ -51,6 +51,8 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, Auditable
         'all_email_notification',
         // instant | twice | daily: how the emails that can wait arrive (EmailDigest)
         'email_digest',
+        // reminder pushes while an important notification is unread (config/reminders.php)
+        'push_reminders',
     ];
 
     /**
@@ -82,6 +84,7 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, Auditable
         'all_push_notification' => true,
         'all_email_notification' => true,
         'email_digest' => 'twice', // DigestFrequency::DEFAULT
+        'push_reminders' => true,
     ];
 
     /**
@@ -92,6 +95,7 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, Auditable
     protected $hidden = [
         'password',
         'remember_token',
+        'push_reminded_at',
     ];
 
     /**
@@ -112,6 +116,8 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, Auditable
             'all_push_notification' => 'boolean',
             'all_email_notification' => 'boolean',
             'email_digest' => \App\Enums\DigestFrequency::class,
+            'push_reminders' => 'boolean',
+            'push_reminded_at' => 'datetime',
         ];
     }
 
@@ -386,7 +392,7 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, Auditable
             AuditTags::changed($this, 'name', 'email', 'locale', 'avatar_url') ? 'profile' : null,
             AuditTags::changed($this, 'password') ? 'password' : null,
             AuditTags::changed($this, 'building_key') ? 'building-key' : null,
-            AuditTags::changed($this, 'push_notification', 'email_notification', 'all_push_notification', 'all_email_notification', 'email_digest') ? 'notifications' : null,
+            AuditTags::changed($this, 'push_notification', 'email_notification', 'all_push_notification', 'all_email_notification', 'email_digest', 'push_reminders') ? 'notifications' : null,
             auth()->id() !== null && auth()->id() === $this->getKey() ? 'self' : null,
         ]);
     }

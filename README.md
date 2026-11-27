@@ -771,6 +771,30 @@ the unread count, shown on the installed app's icon (Android, iOS 16.4+, desktop
 in step, removes its notifications from the phone once all are read, and says how many came in when
 it is back online or on screen. The notifications list always has everything.
 
+### Reminders of important notifications left unread
+
+`php artisan notifications:remind` (every 15 minutes) pushes "Reminder: 2 notifications still need
+you" to whoever still has an important notification unread. Everything is set in
+`config/reminders.php` (or `.env`):
+
+| Setting | Default | `.env` |
+|---|---|---|
+| `enabled` | on | `PUSH_REMINDERS` |
+| `kinds` | `pending_approval`, `participation_request`, `coverage_urgent` (also possible: `not_shown`) | — |
+| `every_minutes`: at most one reminder per person in this time | 60 | `PUSH_REMINDERS_EVERY` |
+| `max_per_notification` | 5 | `PUSH_REMINDERS_MAX` |
+| `from` / `until` (app timezone; until not included) | 10:00 / 17:00 | `PUSH_REMINDERS_FROM`, `PUSH_REMINDERS_UNTIL` |
+| `weekdays` | every day | — |
+
+A notification is first reminded an hour after it arrived, and no more once it is read or there
+is nothing left to do: the schedule or participation was decided, or the schedule is over, or the
+day got an approved schedule, or a newer urgent coverage alert replaced it. Notifications from
+before this feature are not reminded (they lack the ids to check). The reminder is push only (not
+stored) and replaces the previous one on the phone. People turn it off with "Push reminders"
+(`users.push_reminders`, on by default) in the PWA settings, their admin profile, or the user form;
+it also needs push on and a subscribed device. `--force` sends what is due now, outside the hours
+and with the switch off.
+
 ### Email summaries
 
 News that can wait does not get an email of its own: it is kept for a summary (`users.email_digest`,

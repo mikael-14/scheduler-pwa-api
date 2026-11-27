@@ -50,6 +50,9 @@ class EditProfile extends BaseEditProfile
                         Toggle::make('push_notification')
                             ->label(__('Push notifications'))
                             ->helperText(__('Receive push notifications on the devices where you enabled them in the app.')),
+                        Toggle::make('push_reminders')
+                            ->label(__('Push reminders'))
+                            ->helperText(__('A push now and then while an important notification is unread (approvals, urgent coverage).')),
                         // the emails that can wait (decisions about you and account emails always come right away)
                         Select::make('email_digest')
                             ->label(__('Email summary'))

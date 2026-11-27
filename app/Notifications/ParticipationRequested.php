@@ -45,6 +45,12 @@ class ParticipationRequested extends AppNotification
         return '/approvals';
     }
 
+    /** Whose request, on which schedule: a reminder (notifications:remind) checks it is still waiting. */
+    public function toDatabase(object $notifiable): array
+    {
+        return parent::toDatabase($notifiable) + ['schedule_id' => $this->schedule->id, 'participant_id' => $this->participant->id];
+    }
+
     protected function url(): ?string
     {
         return ScheduleResource::getUrl('infolist', ['record' => $this->schedule], panel: 'admin');

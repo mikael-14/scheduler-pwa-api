@@ -155,6 +155,27 @@ class CoverageChecker
             ->all();
     }
 
+    /**
+     * A day of an alert still has too few approved schedules of the type (for a reminder, see
+     * UnreadReminders): not past, and below the `min_approved` of a rule watching the type.
+     */
+    public function stillUncovered(int $typeId, string $date): bool
+    {
+        $day = Carbon::parse($date)->startOfDay();
+        if ($day->lt(today())) {
+            return false;
+        }
+
+        foreach ($this->rules() as $rule) {
+            $type = $this->type($rule['type'] ?? null);
+            if ($type?->id === $typeId && $type->status) {
+                return $this->counts($type, $day)[0] < $rule['min_approved'];
+            }
+        }
+
+        return false;
+    }
+
     private function type(mixed $nameOrId): ?ScheduleType
     {
         return is_int($nameOrId)

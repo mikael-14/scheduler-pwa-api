@@ -134,6 +134,9 @@ class CoverageAlert extends AppNotification
         return parent::toDatabase($notifiable) + [
             'sort_day' => $this->days[0]['date'],
             'level' => $this->level,
+            // what a reminder (notifications:remind) checks again: still nobody on these days?
+            'type_id' => $this->type->id,
+            'dates' => array_column($this->days, 'date'),
             // sent together with an urgent one: its push waits (FilamentNotificationObserver)
             'with_urgent' => $this->emailedWithUrgent,
             'summary' => $this->intro() . "\n" . __('Can you help? Tap a day to book it.'),

@@ -46,6 +46,12 @@ class SchedulePendingApproval extends AppNotification
         return '/approvals';
     }
 
+    /** Which schedule: a reminder (notifications:remind) checks it is still waiting. */
+    public function toDatabase(object $notifiable): array
+    {
+        return parent::toDatabase($notifiable) + ['schedule_id' => $this->schedule->id];
+    }
+
     /** Approvers decide in the admin panel. */
     protected function url(): ?string
     {

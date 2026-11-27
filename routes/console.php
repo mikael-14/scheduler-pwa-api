@@ -48,6 +48,13 @@ Schedule::command('notifications:digest')
     ->timezone(config('app.timezone'))
     ->withoutOverlapping(30);
 
+// Reminder pushes for important notifications left unread (rules, hours and on/off switch in
+// config/reminders.php); every 15 minutes, each person at most once every reminders.every_minutes
+Schedule::command('notifications:remind')
+    ->everyFifteenMinutes()
+    ->withoutOverlapping(10)
+    ->when(fn() => (bool) config('reminders.enabled'));
+
 // The jobs monitor's records older than 7 days (Administração → Jobs)
 Schedule::command('filament-jobs-monitor:prune')
     ->dailyAt('03:30')

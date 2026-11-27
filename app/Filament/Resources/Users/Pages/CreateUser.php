@@ -111,6 +111,11 @@ class CreateUser extends CreateRecord
                                     ->inline(false)
                                     ->default(true)
                                     ->helperText(__('Also other people\'s schedules.')),
+                                Toggle::make('push_reminders')
+                                    ->label(__('Push reminders'))
+                                    ->inline(false)
+                                    ->default(true)
+                                    ->helperText(__('A push now and then while an important notification is unread (approvals, urgent coverage).')),
                             ]),
                     ]),
                 Section::make()

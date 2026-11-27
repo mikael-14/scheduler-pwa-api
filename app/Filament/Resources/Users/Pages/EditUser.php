@@ -177,6 +177,10 @@ class EditUser extends EditRecord
                                             ->label(__('All notifications by push'))
                                             ->inline(false)
                                             ->helperText(__('Also other people\'s schedules.')),
+                                        Toggle::make('push_reminders')
+                                            ->label(__('Push reminders'))
+                                            ->inline(false)
+                                            ->helperText(__('A push now and then while an important notification is unread (approvals, urgent coverage).')),
                                     ]),
                             ])
                             // Logic: If same user, take 2 columns. If different, take all 3.

@@ -561,5 +561,8 @@
     "If you did not do this, contact an administrator right away.": "Se não foi você, contacte imediatamente um administrador.",
     "Email confirmed": "Email confirmado",
     "Email not confirmed yet": "Email ainda não confirmado",
-    "Too Many Attempts.": "Demasiadas tentativas. Aguarde um pouco e tente novamente."
+    "Too Many Attempts.": "Demasiadas tentativas. Aguarde um pouco e tente novamente.",
+    "Reminder: :count notification still needs you|Reminder: :count notifications still need you": "Lembrete: :count notificação ainda precisa de si|Lembrete: :count notificações ainda precisam de si",
+    "Push reminders": "Lembretes por push",
+    "A push now and then while an important notification is unread (approvals, urgent coverage).": "Um push de tempos a tempos enquanto uma notificação importante estiver por ler (aprovações, cobertura urgente)."
 }
