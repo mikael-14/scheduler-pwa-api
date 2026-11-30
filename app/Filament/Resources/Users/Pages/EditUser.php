@@ -16,6 +16,7 @@ use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
+use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
 use Filament\Resources\Pages\EditRecord;
 use Filament\Schemas\Components\Fieldset;
@@ -55,9 +56,19 @@ class EditUser extends EditRecord
 
     protected function mutateFormDataBeforeFill(array $data): array
     {
-        $data['role'] = ModelHasRole::where('model_id', $data['id'])->pluck('role_id')->toArray();
+        $data['role'] = self::roleState($this->record);
         $data['approved'] = isset($data['approved_at']) ? 1 : 0;
         return $data;
+    }
+
+    /** The roles in the select: all of theirs, or only the ones on offer when they may be changed. */
+    private static function roleState(User $record): array
+    {
+        $ids = ModelHasRole::where('model_id', $record->getKey())->pluck('role_id')->all();
+
+        return RoleAssignment::canAssign(auth()->user(), $record)
+            ? array_values(array_intersect($ids, array_keys(RoleAssignment::options(auth()->user()))))
+            : $ids;
     }
 
     /** Active / building key: who edits other people (`update_any_user`), never on their own record. */
@@ -133,6 +144,13 @@ class EditUser extends EditRecord
                                     ->visible(fn() => auth()->user()->can('view_any_role') || auth()->user()->can(RoleAssignment::PERMISSION))
                                     ->disabled(fn($record) => ! RoleAssignment::canAssign(auth()->user(), $record))
                                     ->dehydrated(fn($record) => RoleAssignment::canAssign(auth()->user(), $record)),
+                                // the roles they have that whoever edits may not give: shown, and kept on save
+                                TextEntry::make('kept_roles')
+                                    ->label(__('Other roles'))
+                                    ->helperText(__('Only a super admin can change these.'))
+                                    ->state(fn($record) => implode(', ', RoleAssignment::kept(auth()->user(), $record)))
+                                    ->visible(fn($record) => RoleAssignment::canAssign(auth()->user(), $record)
+                                        && RoleAssignment::kept(auth()->user(), $record) !== []),
                                 Fieldset::make(__('Account'))
                                     ->columns(3)
                                     ->schema([
@@ -228,7 +246,7 @@ class EditUser extends EditRecord
         if (array_key_exists('role', $state)) {
             RoleAssignment::sync(Filament::auth()->user(), $this->record, $state['role'] ?? []);
         }
-        $state['role'] = $this->record->roles()->pluck('id')->all();
+        $state['role'] = self::roleState($this->record);
         $this->form->fill($state);
     }
 }

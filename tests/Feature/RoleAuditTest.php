@@ -38,7 +38,7 @@ class RoleAuditTest extends TestCase
     public function test_giving_and_changing_roles_is_one_entry_each_with_who_did_it(): void
     {
         $assign = Permission::create(['name' => RoleAssignment::PERMISSION, 'guard_name' => 'web']);
-        $adminRole = Role::create(['name' => 'Admin', 'guard_name' => 'web'])->givePermissionTo($assign);
+        $adminRole = Role::create(['name' => 'Admin', 'guard_name' => 'web'])->givePermissionTo($assign, Permission::create(['name' => 'approve_user', 'guard_name' => 'web']));
         $novo = Role::create(['name' => 'Voluntário Novo', 'guard_name' => 'web']);
         $experiente = Role::create(['name' => 'Voluntário Experiente', 'guard_name' => 'web']);
         $admin = User::factory()->create(['approved_at' => now(), 'status' => true]);
@@ -63,6 +63,7 @@ class RoleAuditTest extends TestCase
     public function test_a_roles_permissions_and_its_name_are_in_its_history(): void
     {
         $admin = User::factory()->create(['approved_at' => now(), 'status' => true]);
+        $admin->assignRole(Role::create(['name' => 'super_admin', 'guard_name' => 'web'])); // the Role model lets nobody rename above themselves
         $this->actingAs($admin);
         $view = Permission::create(['name' => 'view_any_schedule', 'guard_name' => 'web']);
         $join = Permission::create(['name' => 'participate_schedule', 'guard_name' => 'web']);

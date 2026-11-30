@@ -4,6 +4,7 @@ namespace App\Filament\Actions;
 
 use App\Models\User;
 use App\Notifications\AccountApproved;
+use App\Services\RoleAssignment;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Facades\Filament;
@@ -13,7 +14,8 @@ use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 
 /**
- * Approving a user always requires choosing the role they will get.
+ * Approving a user always requires choosing the roles they will get, of the ones the approver may
+ * give (RoleAssignment); never one's own account, nor one above oneself.
  * One implementation shared by the row action and the bulk action.
  */
 class ApproveUserAction
@@ -26,20 +28,28 @@ class ApproveUserAction
             ->iconButton()
             ->color('success')
             ->modalHeading(fn(User $record) => __('Approve :name', ['name' => $record->name]))
-            ->modalDescription(__('Choose the role this user will have after approval.'))
+            ->modalDescription(__('Choose the roles this user will have after approval. Roles they already have are kept.'))
             // The select is "required" so the modal can never be submitted without a role
             ->modalSubmitActionLabel(__('Approve'))
             ->schema([self::roleSelect()
-                ->default(fn(User $record) => $record->roles->first()?->getKey())])
-            ->action(function (User $record, array $data) {
-                self::approve($record, $data['role']);
+                // the ones they already have, when on offer (the others are kept anyway)
+                ->default(fn(User $record) => array_values(array_intersect(
+                    $record->roles->modelKeys(),
+                    array_keys(RoleAssignment::options(Filament::auth()->user())),
+                )))])
+            ->action(function (User $record, array $data, Action $action) {
+                if (! self::approve($record, $data['roles'])) {
+                    self::notifyNotAllowed();
+                    $action->halt();
+                }
 
                 Notification::make()
                     ->title(__('User approved successfully'))
                     ->success()
                     ->send();
             })
-            ->visible(fn(User $record): bool => is_null($record->approved_at) && self::canApprove());
+            ->visible(fn(User $record): bool => is_null($record->approved_at)
+                && RoleAssignment::mayApprove(Filament::auth()->user(), $record));
     }
 
     public static function bulk(): BulkAction
@@ -49,36 +59,46 @@ class ApproveUserAction
             ->icon('heroicon-o-check')
             ->color('success')
             ->modalHeading(__('Approve selected users'))
-            ->modalDescription(__('The chosen role is assigned to every selected user that is not approved yet.'))
+            ->modalDescription(__('The chosen roles are assigned to every selected user that is not approved yet. Roles they already have are kept.'))
             ->modalSubmitActionLabel(__('Approve'))
             ->schema([self::roleSelect()])
-            ->action(function (Collection $records, array $data) {
-                $count = 0;
+            ->action(function (Collection $records, array $data, BulkAction $action) {
+                if (RoleAssignment::allowedIds(Filament::auth()->user(), $data['roles']) === null) {
+                    self::notifyNotAllowed();
+                    $action->halt();
+                }
 
-                $records->each(function (User $record) use ($data, &$count) {
-                    if (is_null($record->approved_at)) {
-                        self::approve($record, $data['role']);
-                        $count++;
-                    }
-                });
+                // each selected person as if alone
+                $pending = $records->filter(fn(User $record) => is_null($record->approved_at));
+                $count = $pending->filter(fn(User $record) => self::approve($record, $data['roles']))->count();
+                $skipped = $pending->count() - $count;
 
                 Notification::make()
-                    ->title(__('Users approved successfully'))
-                    ->body(__(':count user(s) approved.', ['count' => $count]))
-                    ->success()
+                    ->title($count ? __('Users approved successfully') : __('No users were approved'))
+                    ->body(__(':count user(s) approved.', ['count' => $count])
+                        . ($skipped ? ' ' . __(':count skipped: you may not approve them.', ['count' => $skipped]) : ''))
+                    ->status($count ? 'success' : 'warning')
                     ->send();
             })
             ->deselectRecordsAfterCompletion()
-            ->visible(fn(): bool => self::canApprove());
+            ->visible(fn(): bool => (bool) Filament::auth()->user()?->can('approve_user'));
     }
 
-    public static function approve(User $user, int|string $roleId): void
+    /** False, and nothing is saved, when the signed-in user may not approve $user or give one of the roles. */
+    public static function approve(User $user, mixed $roleIds): bool
     {
-        $role = self::roleModel()::findOrFail($roleId);
+        $actor = Filament::auth()->user();
+        $ids = RoleAssignment::allowedIds($actor, $roleIds);
 
-        DB::transaction(function () use ($user, $role) {
+        if ($ids === null || ! RoleAssignment::mayApprove($actor, $user)) {
+            return false;
+        }
+
+        $roles = self::roleModel()::query()->whereIn('id', $ids)->get();
+
+        DB::transaction(function () use ($user, $roles) {
             $user->update(['approved_at' => now()]);
-            $user->assignRole($role);
+            $user->assignRole($roles);
         });
 
         // In-app notification, plus email / push when the user has them enabled
@@ -87,38 +107,32 @@ class ApproveUserAction
         } catch (\Throwable $e) {
             report($e);
         }
+
+        return true;
     }
 
     protected static function roleSelect(): Select
     {
-        return Select::make('role')
-            ->label(__('Role'))
-            ->options(fn() => self::roleOptions())
+        return Select::make('roles')
+            ->label(__('Roles'))
+            ->options(fn() => RoleAssignment::options(Filament::auth()->user()))
+            ->helperText(fn() => RoleAssignment::options(Filament::auth()->user()) === []
+                ? __('There are no roles you can give: ask an administrator.')
+                : null)
+            ->multiple()
             ->required()
             ->native(false)
             ->searchable()
             ->preload();
     }
 
-    /**
-     * Only super admins may hand out the super_admin role.
-     *
-     * @return array<int|string, string>
-     */
-    protected static function roleOptions(): array
+    protected static function notifyNotAllowed(): void
     {
-        $query = self::roleModel()::query()->orderBy('name');
-
-        if (! Filament::auth()->user()?->hasRole('super_admin')) {
-            $query->where('name', '!=', 'super_admin');
-        }
-
-        return $query->pluck('name', 'id')->toArray();
-    }
-
-    protected static function canApprove(): bool
-    {
-        return (bool) Filament::auth()->user()?->can('approve_user');
+        Notification::make()
+            ->title(__('Not approved'))
+            ->body(__('You may not approve this user or give one of these roles.'))
+            ->danger()
+            ->send();
     }
 
     /** @return class-string<\Spatie\Permission\Models\Role> */

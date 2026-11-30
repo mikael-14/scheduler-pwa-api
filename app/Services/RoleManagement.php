@@ -12,10 +12,12 @@ use Spatie\Permission\Models\Role;
  * - the super admin role is only edited by a super admin, and never deleted;
  * - nobody edits or deletes a role they have themselves (no giving yourself more, nor locking
  *   yourself out); a super admin may;
+ * - a role with "can be assigned" off is edited / deleted, and switched on or off, only by a super
+ *   admin; nobody else names a role like the super admin's;
  * - a role is edited / deleted only by who has every permission it has;
  * - a role is saved only with permissions that exist and that the person saving it has
  *   (Shield's pages would create any name the browser sends).
- * Used by RolePolicy and the app's role pages (App\Filament\Resources\Roles).
+ * Used by RolePolicy, the app's role pages (App\Filament\Resources\Roles) and the Role model.
  */
 class RoleManagement
 {
@@ -29,7 +31,7 @@ class RoleManagement
             return true;
         }
 
-        if (static::isSuperAdminRole($role) || $actor->hasRole($role->name)) {
+        if (static::isSuperAdminRole($role) || ! static::isAssignable($role) || $actor->hasRole($role->name)) {
             return false;
         }
 
@@ -60,6 +62,18 @@ class RoleManagement
     public static function isSuperAdminRole(Role $role): bool
     {
         return $role->name === \BezhanSalleh\FilamentShield\Support\Utils::getSuperAdminName();
+    }
+
+    /** As saved in the database, when the model at hand was not loaded with it. */
+    public static function isAssignable(Role $role): bool
+    {
+        return (bool) ($role->getAttributes()['assignable'] ?? Role::query()->whereKey($role->getKey())->value('assignable'));
+    }
+
+    /** The super admin role's name, however it is written: only a super admin uses it. */
+    public static function isSuperAdminName(?string $name): bool
+    {
+        return strcasecmp(trim((string) $name), \BezhanSalleh\FilamentShield\Support\Utils::getSuperAdminName()) === 0;
     }
 
     private static function permissionsOf(?User $actor): Collection

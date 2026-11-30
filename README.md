@@ -495,10 +495,17 @@ What an **Admin** still cannot do, whatever is ticked (**never above yourself**,
 - change their own roles, delete or impersonate themselves;
 - edit or delete the **Admin** role (their own) or the `super_admin` role, or any role with a
   permission they lack; a role they edit only gets permissions they have;
-- give a role with a permission they lack (it is not offered);
+- give a role with a permission they lack (it is not offered), when editing or approving someone;
+- give, take away, edit or delete a role with **Can be assigned** off (only a super admin; whoever
+  has it keeps it when someone else saves their roles), or switch that on or off;
 - set their own Active / Approved / Building Key.
 
 So when the Admin role needs a new permission, a super admin adds it.
+
+**Can be assigned** (`roles.assignable`, on by default) protects the *role*, not the permissions in
+it: whoever has `create_role` / `update_role` can still put permissions they have in another role.
+To control a permission even from Admins, keep it in a switched-off role and out of every other, and
+do not give that role to anyone who edits roles.
 
 Other notes:
 
