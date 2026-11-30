@@ -27,8 +27,8 @@ class ScheduleInfolist
                 // waiting for someone who may go alone (an Experiente): shown to everyone
                 Callout::make(__('Needs an experienced volunteer'))
                     ->description(fn() => PrimaryScheduleRule::mayGoAlone(auth()->user())
-                        ? __('Someone who cannot go alone is only approved when an experienced volunteer is there. If you can go, join this schedule.')
-                        : __('Someone who cannot go alone is only approved when an experienced volunteer is there.'))
+                        ? __('This volunteer needs the help of an experienced volunteer. If you can go, join this schedule.')
+                        : __('This volunteer needs the help of an experienced volunteer.'))
                     ->warning()
                     ->visible(fn(Schedule $record) => PrimaryScheduleRule::needsSomeoneWhoMayGoAlone($record))
                     ->columnSpanFull(),

@@ -4,11 +4,9 @@ namespace App\Services;
 
 use App\Enums\ScheduleStatus;
 use App\Models\Schedule;
-use App\Models\ScheduleUser;
 use App\Models\User;
 use App\Notifications\CoverageAlert;
 use App\Notifications\NotShownRecorded;
-use App\Notifications\ParticipationRequested;
 use App\Notifications\SchedulePendingApproval;
 use App\Notifications\UnreadReminder;
 use Carbon\CarbonInterface;
@@ -27,7 +25,6 @@ class UnreadReminders
     /** The kinds config/reminders.php can name. */
     public const KINDS = [
         'pending_approval' => SchedulePendingApproval::class,
-        'participation_request' => ParticipationRequested::class,
         'coverage_urgent' => CoverageAlert::class,
         'not_shown' => NotShownRecorded::class,
     ];
@@ -145,13 +142,6 @@ class UnreadReminders
         return match ($notification->type) {
             SchedulePendingApproval::class => isset($data['schedule_id'])
                 && $this->notOver(Schedule::query()->whereKey($data['schedule_id'])->where('status', ScheduleStatus::Pending))->exists(),
-            ParticipationRequested::class => isset($data['schedule_id'], $data['participant_id'])
-                && ScheduleUser::query()
-                    ->where('schedule_id', $data['schedule_id'])
-                    ->where('user_id', $data['participant_id'])
-                    ->where('status', ScheduleStatus::Pending)
-                    ->whereHas('schedule', fn($query) => $this->notOver($query))
-                    ->exists(),
             CoverageAlert::class => $this->coverageStillOpen($notification),
             default => true,
         };

@@ -5,10 +5,8 @@ namespace Tests\Feature;
 use App\Enums\ScheduleStatus;
 use App\Models\Schedule;
 use App\Models\ScheduleType;
-use App\Models\ScheduleUser;
 use App\Models\User;
 use App\Notifications\CoverageAlert;
-use App\Notifications\ParticipationRequested;
 use App\Notifications\SchedulePendingApproval;
 use App\Notifications\ScheduleStatusChanged;
 use App\Notifications\UnreadReminder;
@@ -32,7 +30,7 @@ class UnreadRemindersTest extends TestCase
 
         config([
             'reminders.enabled' => true,
-            'reminders.kinds' => ['pending_approval', 'participation_request', 'coverage_urgent'],
+            'reminders.kinds' => ['pending_approval', 'coverage_urgent'],
             'reminders.every_minutes' => 60,
             'reminders.max_per_notification' => 5,
             'reminders.from' => '10:00',
@@ -150,22 +148,6 @@ class UnreadRemindersTest extends TestCase
 
         $this->remindAt('10:00');
         $this->assertSame(0, $this->reminders($approver));
-    }
-
-    public function test_a_participation_request_is_reminded_while_it_waits(): void
-    {
-        $approver = $this->person();
-        $schedule = $this->pendingSchedule();
-        $participant = User::factory()->create();
-        $request = ScheduleUser::create(['schedule_id' => $schedule->id, 'user_id' => $participant->id, 'status' => ScheduleStatus::Pending]);
-        $this->store($approver, ParticipationRequested::class, ['schedule_id' => $schedule->id, 'participant_id' => $participant->id]);
-
-        $this->remindAt('10:00');
-        $this->assertSame(1, $this->reminders($approver));
-
-        $request->update(['status' => ScheduleStatus::Approved]);
-        $this->remindAt('11:00');
-        $this->assertSame(1, $this->reminders($approver));
     }
 
     public function test_only_the_newest_urgent_coverage_alert_while_the_day_is_still_uncovered(): void

@@ -11,7 +11,7 @@
 | below. Each notification is reminded at most `max_per_notification` times.
 |
 | A notification stops being reminded as soon as it is read, or when there is nothing to do any
-| more: the schedule was decided, the participation was decided, the day got covered (or is
+| more: the schedule was decided, the day got covered (or is
 | past), or a newer urgent coverage alert replaced it.
 |
 | Push only: the reminder is not stored as a notification. People can turn it off in the app
@@ -27,10 +27,9 @@ return [
 
     // Which notifications are reminded:
     //   pending_approval       a schedule waiting for approval (approvers)
-    //   participation_request  someone waiting to join a schedule (approvers)
     //   coverage_urgent        the urgent coverage alert: nobody approved yet in the coming days
     //   not_shown              someone was marked as not shown (approvers), off by default
-    'kinds' => ['pending_approval', 'participation_request', 'coverage_urgent'],
+    'kinds' => ['pending_approval', 'coverage_urgent'],
 
     // At most one reminder per person in this many minutes (and a notification is first reminded
     // this long after it arrived: it had its own push then).

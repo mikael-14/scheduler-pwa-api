@@ -138,7 +138,7 @@ class RolesAndPrimaryRuleTest extends TestCase
         $page = fn(Schedule $schedule) => $this->get(\App\Filament\Resources\Schedules\ScheduleResource::getUrl('infolist', ['record' => $schedule]))->assertOk();
         $page($waiting)
             ->assertSee(__('Needs an experienced volunteer'))
-            ->assertSee(__('Someone who cannot go alone is only approved when an experienced volunteer is there. If you can go, join this schedule.'));
+            ->assertSee(__('This volunteer needs the help of an experienced volunteer. If you can go, join this schedule.'));
         $page($withExperiente)->assertDontSee(__('Needs an experienced volunteer'));
 
         // an Experiente joins: no longer waiting
