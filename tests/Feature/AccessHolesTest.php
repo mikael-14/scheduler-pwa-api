@@ -101,6 +101,10 @@ class AccessHolesTest extends TestCase
         $experiente = $this->role('Voluntário Experiente');
         $admin = $this->userWith($this->role('admin', ['view_any_user', 'update_any_user', 'view_any_role', RoleAssignment::PERMISSION]));
         $volunteer = $this->userWith($novo);
+        // the admin gives the volunteer roles ("Can be assigned by"); super_admin is only ever a super admin's
+        foreach ([$novo, $experiente] as $role) {
+            \Illuminate\Support\Facades\DB::table('role_assigners')->insert(['role_id' => $role->id, 'assigner_role_id' => $admin->roles->first()->id]);
+        }
 
         $this->actingAs($admin);
         $this->assertArrayNotHasKey($super->id, RoleAssignment::options($admin));

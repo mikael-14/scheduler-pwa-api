@@ -9,12 +9,12 @@ use BezhanSalleh\FilamentShield\Support\Utils;
 use Closure;
 use Filament\Actions\DeleteBulkAction;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
-use Filament\Tables\Columns\IconColumn;
+use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Override;
 
@@ -25,7 +25,10 @@ use Override;
  */
 class RoleResource extends ShieldRoleResource
 {
-    /** Shield's form, plus "Can be assigned" (super admin only). */
+    /** The form's "Can be assigned by" (role ids), saved apart from the permissions by the pages. */
+    public const ASSIGNERS = 'assigner_ids';
+
+    /** Shield's form, plus "Can be assigned by" (changed by a super admin only). */
     #[Override]
     public static function form(Schema $schema): Schema
     {
@@ -50,13 +53,22 @@ class RoleResource extends ShieldRoleResource
                                 ->nullable()
                                 ->maxLength(255),
                             static::getSelectAllFormComponent(),
-                            // hidden fields are not saved; the pages and the model check it again
-                            Toggle::make('assignable')
-                                ->label(__('Can be assigned'))
-                                ->helperText(__('When off, only a super admin can give, remove, edit or delete this role.'))
-                                ->default(true)
-                                ->visible(fn($record) => RoleAssignment::isSuperAdmin(Filament::auth()->user())
-                                    && ! ($record && RoleManagement::isSuperAdminRole($record))),
+                            // shown to who sees the role; changed only by a super admin (the pages check it again)
+                            Select::make(self::ASSIGNERS)
+                                ->label(__('Can be assigned by'))
+                                ->helperText(__('Members of these roles can give this role (when approving users, or editing them with the permission to assign roles). Empty: only a super admin.'))
+                                ->options(fn() => \App\Models\Role::query()
+                                    ->where('name', '!=', Utils::getSuperAdminName())
+                                    ->orderBy('name')
+                                    ->pluck('name', 'id'))
+                                ->multiple()
+                                ->native(false)
+                                ->searchable()
+                                ->preload()
+                                ->columnSpanFull()
+                                ->disabled(fn() => ! RoleAssignment::isSuperAdmin(Filament::auth()->user()))
+                                ->dehydrated(fn() => RoleAssignment::isSuperAdmin(Filament::auth()->user()))
+                                ->visible(fn($record) => ! ($record && RoleManagement::isSuperAdminRole($record))),
                         ])
                         ->columns(['sm' => 2, 'lg' => 3])
                         ->columnSpanFull(),
@@ -71,15 +83,15 @@ class RoleResource extends ShieldRoleResource
     {
         return parent::table($table)
             ->pushColumns([
-                IconColumn::make('assignable')
-                    ->label(__('Can be assigned'))
-                    ->boolean()
-                    // the super admin role: only by a super admin, whatever the column says
-                    ->state(fn($record) => $record->assignable && ! RoleManagement::isSuperAdminRole($record))
-                    ->trueIcon('heroicon-o-check-circle')
-                    ->falseIcon('heroicon-o-lock-closed')
-                    ->falseColor('gray'),
+                TextColumn::make('assigners.name')
+                    ->label(__('Can be assigned by'))
+                    ->badge()
+                    ->color('gray')
+                    // the super admin role, and one with nobody: only by a super admin
+                    ->state(fn($record) => RoleManagement::isSuperAdminRole($record) ? [] : $record->assigners->pluck('name')->sort()->values()->all())
+                    ->placeholder(__('Only super admin')),
             ])
+            ->modifyQueryUsing(fn($query) => $query->with('assigners:id,name'))
             ->toolbarActions([
                 DeleteBulkAction::make()->authorizeIndividualRecords(),
             ]);

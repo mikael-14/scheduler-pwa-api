@@ -98,6 +98,12 @@ class RoleMatrixTest extends TestCase
                 $roles[$name]->givePermissionTo(Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'web']));
             }
         }
+        // Admin gives every other role ("Can be assigned by", README)
+        foreach ($roles as $name => $role) {
+            if ($name !== 'Admin') {
+                \Illuminate\Support\Facades\DB::table('role_assigners')->insert(['role_id' => $role->id, 'assigner_role_id' => $roles['Admin']->id]);
+            }
+        }
         // tokens exist but nobody here has them
         foreach (['view_any_token', 'view_token', 'create_token', 'update_token', 'delete_token'] as $permission) {
             Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'web']);

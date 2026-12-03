@@ -147,7 +147,7 @@ class EditUser extends EditRecord
                                 // the roles they have that whoever edits may not give: shown, and kept on save
                                 TextEntry::make('kept_roles')
                                     ->label(__('Other roles'))
-                                    ->helperText(__('Only a super admin can change these.'))
+                                    ->helperText(__('You cannot give or remove these.'))
                                     ->state(fn($record) => implode(', ', RoleAssignment::kept(auth()->user(), $record)))
                                     ->visible(fn($record) => RoleAssignment::canAssign(auth()->user(), $record)
                                         && RoleAssignment::kept(auth()->user(), $record) !== []),

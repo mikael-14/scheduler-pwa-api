@@ -27,7 +27,7 @@ class AuditTagsColumn extends TextColumn
                 'pwa' => 'info',
                 'system' => 'gray',
                 'approved', 'activation' => 'success',
-                'unapproved', 'password', 'roles', 'permissions' => 'warning',
+                'unapproved', 'password', 'roles', 'permissions', 'assigners' => 'warning',
                 default => 'gray',
             })
             ->placeholder('—')

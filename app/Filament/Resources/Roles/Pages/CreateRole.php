@@ -11,22 +11,24 @@ use Filament\Notifications\Notification;
 use Illuminate\Support\Arr;
 use Override;
 
-/** Shield's page, saving only the permissions RoleManagement::allowed lets this person give. */
+/**
+ * Shield's page, saving only the permissions RoleManagement::allowed lets this person give, and
+ * "Can be assigned by" only for a super admin (for anyone else a new role starts with none: only
+ * a super admin gives it, until one fills it in).
+ */
 class CreateRole extends ShieldCreateRole
 {
     protected static string $resource = RoleResource::class;
 
+    /** @var array<int>|null "Can be assigned by", kept apart: Shield would take it for permissions */
+    protected ?array $assignerIds = null;
+
     #[Override]
     protected function mutateFormDataBeforeCreate(array $data): array
     {
-        // not a permission: Shield would take every field it does not know for one
-        $assignable = Arr::pull($data, 'assignable');
+        $this->assignerIds = Arr::pull($data, RoleResource::ASSIGNERS);
 
         $data = parent::mutateFormDataBeforeCreate($data);
-
-        if ($assignable !== null && RoleAssignment::isSuperAdmin(Filament::auth()->user())) {
-            $data['assignable'] = (bool) $assignable;
-        }
 
         $chosen = $this->permissions;
         $this->permissions = RoleManagement::allowed(Filament::auth()->user(), $chosen, $data['guard_name'] ?? 'web');
@@ -40,5 +42,15 @@ class CreateRole extends ShieldCreateRole
         }
 
         return $data;
+    }
+
+    #[Override]
+    protected function afterCreate(): void
+    {
+        parent::afterCreate();
+
+        if ($this->assignerIds && RoleAssignment::isSuperAdmin(Filament::auth()->user())) {
+            $this->record->setAssigners($this->assignerIds);
+        }
     }
 }

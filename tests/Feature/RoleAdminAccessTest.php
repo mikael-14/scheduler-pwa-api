@@ -25,6 +25,10 @@ class RoleAdminAccessTest extends TestCase
     private function role(string $name, array $permissions = []): Role
     {
         $role = Role::firstOrCreate(['name' => $name, 'guard_name' => 'web']);
+        // every role here can be given by Admin: what is tested is the rest of the rules
+        if ($name !== 'Admin' && $admin = Role::where('name', 'Admin')->first()) {
+            \Illuminate\Support\Facades\DB::table('role_assigners')->insert(['role_id' => $role->id, 'assigner_role_id' => $admin->id]);
+        }
         foreach ($permissions as $permission) {
             $role->givePermissionTo(Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'web']));
         }

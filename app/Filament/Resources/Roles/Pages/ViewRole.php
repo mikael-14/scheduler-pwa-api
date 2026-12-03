@@ -4,8 +4,17 @@ namespace App\Filament\Resources\Roles\Pages;
 
 use App\Filament\Resources\Roles\RoleResource;
 use BezhanSalleh\FilamentShield\Resources\Roles\Pages\ViewRole as ShieldViewRole;
+use Override;
 
 class ViewRole extends ShieldViewRole
 {
     protected static string $resource = RoleResource::class;
+
+    #[Override]
+    protected function mutateFormDataBeforeFill(array $data): array
+    {
+        $data[RoleResource::ASSIGNERS] = $this->record->assigners()->pluck('id')->all();
+
+        return parent::mutateFormDataBeforeFill($data);
+    }
 }

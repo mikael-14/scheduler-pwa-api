@@ -6,25 +6,24 @@ use App\Services\AuditTags;
 use App\Services\RoleAssignment;
 use App\Services\RoleManagement;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
+use Illuminate\Support\Facades\Event;
 use OwenIt\Auditing\Contracts\Auditable;
+use OwenIt\Auditing\Events\AuditCustom;
 use Spatie\Permission\Models\Role as SpatieRole;
 
 /**
  * The roles (config/permission.php models.role), audited: renaming a role is in its history, and
- * so are the permissions it is given or loses (App\Listeners\RecordRoleChanges).
+ * so are the permissions it is given or loses (App\Listeners\RecordRoleChanges) and who can give
+ * it (setAssigners).
  *
  * @property int $id
  * @property string $name
  * @property string $guard_name
- * @property bool $assignable off: only a super admin gives, removes, edits or deletes it
  */
 class Role extends SpatieRole implements Auditable
 {
 	use \OwenIt\Auditing\Auditable;
-
-	protected $attributes = ['assignable' => true];
-
-	protected $casts = ['assignable' => 'boolean'];
 
 	/**
 	 * RoleManagement's rules wherever a role is saved by someone signed in (the form, restoring an
@@ -41,14 +40,65 @@ class Role extends SpatieRole implements Auditable
 			// as it is in the database, not as it is about to become
 			$saved = $role->exists ? static::query()->find($role->getKey()) : null;
 
-			$allowed = $saved
-				? RoleManagement::mayManage($actor, $saved) && $role->assignable === $saved->assignable
-				: $role->assignable;
-
-			if (! $allowed || RoleManagement::isSuperAdminName($role->name)) {
+			if (($saved && ! RoleManagement::mayManage($actor, $saved)) || RoleManagement::isSuperAdminName($role->name)) {
 				throw new AuthorizationException();
 			}
 		});
+	}
+
+	/** The roles whose members can give this one ("Can be assigned by"); none: only a super admin. */
+	public function assigners(): BelongsToMany
+	{
+		return $this->belongsToMany(self::class, 'role_assigners', 'role_id', 'assigner_role_id');
+	}
+
+	/** The roles that members of this one can give. */
+	public function assignable(): BelongsToMany
+	{
+		return $this->belongsToMany(self::class, 'role_assigners', 'assigner_role_id', 'role_id');
+	}
+
+	/**
+	 * Replaces who can give this role, with an entry in its history ("assigners: before → after").
+	 * Only for a super admin: callers check (the role pages); refused for anyone else signed in.
+	 *
+	 * @param  array<int|string>  $roleIds
+	 */
+	public function setAssigners(array $roleIds): void
+	{
+		$actor = auth()->user();
+		if ($actor instanceof User && ! RoleAssignment::isSuperAdmin($actor)) {
+			throw new AuthorizationException();
+		}
+
+		$names = fn() => $this->assigners()->pluck('name')->sort()->implode(', ');
+		$before = $names();
+
+		// the super admin role gives everything anyway
+		$ids = static::query()
+			->whereKey(array_map('intval', $roleIds))
+			->where('name', '!=', \BezhanSalleh\FilamentShield\Support\Utils::getSuperAdminName())
+			->pluck('id')
+			->all();
+		$this->assigners()->sync($ids);
+
+		$after = $names();
+		if ($before === $after) {
+			return;
+		}
+
+		$this->auditEvent = 'assigners';
+		$this->isCustomEvent = true;
+		$this->auditCustomOld = ['assigners' => $before];
+		$this->auditCustomNew = ['assigners' => $after];
+
+		try {
+			Event::dispatch(new AuditCustom($this));
+		} finally {
+			$this->auditCustomOld = $this->auditCustomNew = null;
+			$this->isCustomEvent = false;
+			$this->auditEvent = null;
+		}
 	}
 
 	public function model_has_roles()
@@ -56,13 +106,13 @@ class Role extends SpatieRole implements Auditable
 		return $this->hasMany(ModelHasRole::class);
 	}
 
-	/** The audit's tags: the role's name, and "permissions" when those changed. See AuditTags. */
+	/** The audit's tags: the role's name, and "permissions" / "assigners" when those changed. See AuditTags. */
 	public function generateTags(): array
 	{
 		return AuditTags::make($this, [
 			'role',
 			$this->name,
-			$this->getAuditEvent() === 'permissions' ? 'permissions' : null,
+			in_array($this->getAuditEvent(), ['permissions', 'assigners'], true) ? $this->getAuditEvent() : null,
 		]);
 	}
 }

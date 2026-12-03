@@ -11,22 +11,31 @@ use Filament\Notifications\Notification;
 use Illuminate\Support\Arr;
 use Override;
 
-/** Shield's page, saving only the permissions RoleManagement::allowed lets this person give. */
+/**
+ * Shield's page, saving only the permissions RoleManagement::allowed lets this person give, and
+ * "Can be assigned by" only for a super admin.
+ */
 class EditRole extends ShieldEditRole
 {
     protected static string $resource = RoleResource::class;
 
+    /** @var array<int>|null "Can be assigned by", kept apart: Shield would take it for permissions */
+    protected ?array $assignerIds = null;
+
+    #[Override]
+    protected function mutateFormDataBeforeFill(array $data): array
+    {
+        $data[RoleResource::ASSIGNERS] = $this->record->assigners()->pluck('id')->all();
+
+        return parent::mutateFormDataBeforeFill($data);
+    }
+
     #[Override]
     protected function mutateFormDataBeforeSave(array $data): array
     {
-        // not a permission: Shield would take every field it does not know for one
-        $assignable = Arr::pull($data, 'assignable');
+        $this->assignerIds = Arr::pull($data, RoleResource::ASSIGNERS);
 
         $data = parent::mutateFormDataBeforeSave($data);
-
-        if ($assignable !== null && RoleAssignment::isSuperAdmin(Filament::auth()->user())) {
-            $data['assignable'] = (bool) $assignable;
-        }
 
         $chosen = $this->permissions;
         $this->permissions = RoleManagement::allowed(Filament::auth()->user(), $chosen, $data['guard_name'] ?? 'web');
@@ -40,5 +49,15 @@ class EditRole extends ShieldEditRole
         }
 
         return $data;
+    }
+
+    #[Override]
+    protected function afterSave(): void
+    {
+        parent::afterSave();
+
+        if ($this->assignerIds !== null && RoleAssignment::isSuperAdmin(Filament::auth()->user())) {
+            $this->record->setAssigners($this->assignerIds);
+        }
     }
 }

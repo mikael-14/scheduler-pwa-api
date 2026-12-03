@@ -8,14 +8,14 @@ use Spatie\Permission\Models\Role;
 
 /**
  * Who may give roles to whom, on the user create / edit pages and when approving an account:
- * - only with `assign_role_user` (seeing the roles, `view_any_role`, is not enough);
- *   when approving, `approve_user` instead
+ * - each role lists the roles whose members can give it (role_assigners, "Can be assigned by",
+ *   set by a super admin); an empty list, and the super admin role, only a super admin
+ * - where: changing roles needs `assign_role_user` (seeing the roles, `view_any_role`, is not
+ *   enough); giving them when approving an account, `approve_user`
  * - never one's own roles (no promoting or locking out oneself)
- * - the super admin role, and the roles of a super admin, only by a super admin
- * - never to someone with permissions one lacks, nor a role with permissions one lacks
- *   (UserManagement: never above yourself)
- * - a role with "can be assigned" off (roles.assignable) only by a super admin: nobody else gives
- *   it, and whoever has it keeps it when someone else saves their roles
+ * - never to someone with permissions one lacks, nor to a super admin (UserManagement: never
+ *   above yourself). Giving a role does not need its permissions: the list decides
+ * - whoever has a role keeps it when someone who may not give it saves their roles
  * The saved list is checked again on the server, whatever the browser sends.
  */
 class RoleAssignment
@@ -48,24 +48,23 @@ class RoleAssignment
     }
 
     /**
-     * @return array<int, string> id => name, the roles $actor may give: super admin only by a
-     * super admin, and only assignable roles whose permissions $actor has too (no giving more
-     * than you have)
+     * @return array<int, string> id => name, the roles $actor may give: all for a super admin;
+     * otherwise the ones whose "Can be assigned by" has one of $actor's roles
      */
     public static function options(?User $actor): array
     {
-        $superAdmin = self::isSuperAdmin($actor);
-        $mine = $actor?->getAllPermissions()->pluck('name') ?? collect();
+        if (! $actor) {
+            return [];
+        }
+
+        $mine = $actor->roles()->pluck('id')->all();
 
         return Role::query()
-            ->with('permissions:id,name')
             ->where('guard_name', 'web')
-            ->when(! $superAdmin, fn($query) => $query
+            ->unless(self::isSuperAdmin($actor), fn($query) => $query
                 ->where('name', '!=', Utils::getSuperAdminName())
-                ->where('assignable', true))
+                ->whereIn('id', fn($sub) => $sub->select('role_id')->from('role_assigners')->whereIn('assigner_role_id', $mine)))
             ->orderBy('name')
-            ->get()
-            ->filter(fn(Role $role) => $superAdmin || $role->permissions->pluck('name')->diff($mine)->isEmpty())
             ->pluck('name', 'id')
             ->all();
     }

@@ -44,6 +44,9 @@ class RoleAuditTest extends TestCase
         $admin = User::factory()->create(['approved_at' => now(), 'status' => true]);
         $admin->assignRole($adminRole);
         $volunteer = User::factory()->create(['approved_at' => null, 'status' => true]);
+        foreach ([$novo, $experiente] as $role) {
+            \Illuminate\Support\Facades\DB::table('role_assigners')->insert(['role_id' => $role->id, 'assigner_role_id' => $adminRole->id]);
+        }
         $this->actingAs($admin);
 
         // approved with a role
