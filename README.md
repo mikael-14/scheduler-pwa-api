@@ -495,18 +495,20 @@ What an **Admin** still cannot do, whatever is ticked (**never above yourself**,
 - change their own roles, delete or impersonate themselves;
 - edit or delete the **Admin** role (their own) or the `super_admin` role, or any role with a
   permission they lack; a role they edit only gets permissions they have;
-- give or take away a role whose **Can be assigned by** does not list one of their roles (it is not
-  offered; whoever has it keeps it when they save that person's roles), or change that list;
+- give or take away a protected role whose **Can be assigned by** does not list one of their roles
+  (it is not offered; whoever has it keeps it when they save that person's roles), or change that list;
 - set their own Active / Approved / Building Key.
 
 So when the Admin role needs a new permission, a super admin adds it.
 
 **Can be assigned by** (table `role_assigners`, changed only by a super admin) lists, for each role,
-the roles whose members can give it; empty means only a super admin. It decides alone which roles
+the roles whose members can give it. Empty means **open**: anyone with the permission below gives
+it, so protect **Admin** and **Developer** by listing who gives them (list only `super_admin` for
+a role only a super admin gives). It decides alone which roles
 someone gives (they do not need the role's permissions); where they give them still needs a
 permission: `approve_user` when approving an account, `assign_role_user` in the user form. It also
 decides who edits or deletes a role, together with `update_role` / `delete_role` and having all of
-its permissions. A role created by anyone but a super admin starts with an empty list.
+its permissions. A new role starts open. The `super_admin` role is only given by a super admin.
 
 It protects the *role*, not the permissions in it: whoever has `create_role` / `update_role` can still
 put permissions they have in another role.
@@ -525,7 +527,8 @@ Other notes:
 `tests/Feature/RoleMatrixTest.php` creates these roles (without the optional boxes) and opens every admin page as each of them; it fails if the panel and this table disagree.
 
 **Setting it up:** run `PermissionsSeeder`, sign in as the super admin, create the five roles
-with the permissions above and, as super admin, fill in each role's **Can be assigned by**, then give people their roles when approving them.
+with the permissions above and, as super admin, fill in **Can be assigned by** on the roles to
+protect (at least Admin and Developer), then give people their roles when approving them.
 
 ### The primary type rule
 

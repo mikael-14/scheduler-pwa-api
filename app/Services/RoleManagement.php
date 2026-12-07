@@ -12,8 +12,8 @@ use Spatie\Permission\Models\Role;
  * - the super admin role is only edited by a super admin, and never deleted;
  * - nobody edits or deletes a role they have themselves (no giving yourself more, nor locking
  *   yourself out); a super admin may;
- * - a role is edited / deleted only by who can give it (its "Can be assigned by" has one of their
- *   roles, RoleAssignment), and who has every permission it has;
+ * - a role is edited / deleted only by who can give it (it is open, or its "Can be assigned by" has
+ *   one of their roles, RoleAssignment), and who has every permission it has;
  * - "Can be assigned by" is changed only by a super admin, and nobody else names a role like the
  *   super admin's;
  * - a role is saved only with permissions that exist and that the person saving it has

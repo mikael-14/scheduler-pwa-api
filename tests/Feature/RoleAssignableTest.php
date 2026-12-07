@@ -23,7 +23,8 @@ use Spatie\Permission\Models\Permission;
 use Tests\TestCase;
 
 /**
- * "Can be assigned by" (role_assigners): each role lists the roles whose members give it. The
+ * "Can be assigned by" (role_assigners): a role with nobody listed is open (anyone who may give
+ * roles gives it); with a list it is protected: only members of the listed roles give it. The
  * association's setup: everyone is Experiente; Admin gives volunteers and approvers; user approvers
  * give volunteers only when approving; Admin and Developer only by the super admin.
  */
@@ -44,6 +45,7 @@ class RoleAssignableTest extends TestCase
     private Role $scheduleApprover; // approve_schedule only: Admin lacks it, and gives it anyway
     private Role $developer;
     private Role $adminRole;
+    private Role $superRole;
     private User $admin;
     private User $approver;        // Experiente + Aprovador de Utilizadores
     private User $boss;
@@ -67,11 +69,14 @@ class RoleAssignableTest extends TestCase
         $this->link($this->experiente, $this->adminRole, $this->userApprover);
         $this->link($this->userApprover, $this->adminRole);
         $this->link($this->scheduleApprover, $this->adminRole);
-        // Admin and Developer: nobody listed, only the super admin
+        // Admin and Developer: only the super admin
+        $this->superRole = $this->role('super_admin', [...self::ADMIN, 'delete_user']);
+        $this->link($this->developer, $this->superRole);
+        $this->link($this->adminRole, $this->superRole);
 
         $this->admin = $this->userWith($this->adminRole);
         $this->approver = $this->userWith($this->experiente, $this->userApprover);
-        $this->boss = $this->userWith($this->role('super_admin', [...self::ADMIN, 'delete_user']));
+        $this->boss = $this->userWith($this->superRole);
     }
 
     private function role(string $name, array $permissions = []): Role
@@ -129,9 +134,19 @@ class RoleAssignableTest extends TestCase
         $this->assertSame(['Experiente', 'Novo'], $this->offered($this->approver));
         $this->assertSame(Role::count(), count($this->offered($this->boss)));
 
-        // nobody listed: not even who has every permission of it, nor its own members
+        // protected without their role listed: not even who has every permission of it, nor its own members
         $this->assertSame([], $this->offered($this->userWith($this->developer)));
         $this->assertNotContains('Admin', $this->offered($this->admin));
+
+        // open (nobody listed): offered to everyone, whatever their permissions
+        $open = $this->role('Visitante', ['view_any_schedule', 'delete_user']);
+        foreach ([$this->admin, $this->approver, $this->userWith($this->developer), $this->boss] as $user) {
+            $this->assertContains('Visitante', $this->offered($user));
+        }
+        // protecting it takes it away from who is not listed
+        $this->link($open, $this->adminRole);
+        $this->assertContains('Visitante', $this->offered($this->admin));
+        $this->assertNotContains('Visitante', $this->offered($this->approver));
 
         // the super admin role, even if linked straight in the database: only a super admin
         \Illuminate\Support\Facades\DB::table('role_assigners')->insert(['role_id' => Role::findByName('super_admin')->id, 'assigner_role_id' => $this->adminRole->id]);
@@ -266,6 +281,7 @@ class RoleAssignableTest extends TestCase
     {
         // a role the admin may not give, and that adds no permission the admin lacks
         $locked = $this->role('Reserved', ['view_any_schedule']);
+        $this->link($locked, $this->superRole);
         $user = $this->userWith($this->novo, $locked);
 
         Livewire::actingAs($this->admin)->test(EditUser::class, ['record' => $user->getRouteKey()])
@@ -317,6 +333,9 @@ class RoleAssignableTest extends TestCase
     public function test_who_edits_or_deletes_a_role(): void
     {
         $unlisted = $this->role('Reserved', ['view_any_schedule']);
+        $this->link($unlisted, $this->superRole);
+        $open = $this->role('Visitante', ['view_any_schedule']);
+        $openAbove = $this->role('Visitante+', ['approve_schedule']);
 
         foreach (['update', 'delete'] as $ability) {
             // listed, with all its permissions
@@ -327,6 +346,9 @@ class RoleAssignableTest extends TestCase
             $this->assertFalse($this->admin->can($ability, $unlisted));
             // listed, but with a permission the admin lacks
             $this->assertFalse($this->admin->can($ability, $this->scheduleApprover));
+            // open, with all its permissions / with one the admin lacks
+            $this->assertTrue($this->admin->can($ability, $open));
+            $this->assertFalse($this->admin->can($ability, $openAbove));
             // listed, but no update_role / delete_role
             $this->assertFalse($this->approver->can($ability, $this->novo));
             $this->assertTrue($this->boss->can($ability, $this->developer));
@@ -362,9 +384,12 @@ class RoleAssignableTest extends TestCase
             ->assertNotNotified(__('Some permissions were not saved'));
         $this->assertSame(['Admin'], Role::findByName('Gestor')->assigners()->pluck('name')->all());
 
-        // the super admin role is never listed: it gives everything anyway
-        $this->novo->setAssigners([Role::findByName('super_admin')->id, $this->adminRole->id]);
-        $this->assertSame(['Admin'], $this->novo->assigners()->pluck('name')->all());
+        // the super admin role may be listed: alone, only a super admin gives the role
+        $this->novo->setAssigners([$this->superRole->id]);
+        $this->assertSame(['super_admin'], $this->novo->assigners()->pluck('name')->all());
+        $this->assertNotContains('Novo', $this->offered($this->admin));
+        $this->assertNotContains('Novo', $this->offered($this->approver));
+        $this->assertContains('Novo', $this->offered($this->boss));
     }
 
     public function test_nobody_else_sets_it_even_with_a_forged_request(): void
@@ -378,13 +403,14 @@ class RoleAssignableTest extends TestCase
             ->assertHasNoFormErrors();
         $this->assertEqualsCanonicalizing([$this->adminRole->id, $this->userApprover->id], $this->novo->assigners()->pluck('id')->all());
 
-        // a role an admin creates starts with nobody: only the super admin gives it, until they say
+        // a role an admin creates starts with nobody: open, until a super admin protects it
         Livewire::test(CreateRole::class)
             ->fillForm(['name' => 'Mine', 'guard_name' => 'web'])
             ->set('data.' . RoleResource::ASSIGNERS, [$this->adminRole->id])
             ->call('create')
             ->assertHasNoFormErrors();
         $this->assertSame([], Role::findByName('Mine')->assigners()->pluck('id')->all());
+        $this->assertContains('Mine', $this->offered($this->approver));
 
         $this->expectException(AuthorizationException::class);
         $this->novo->setAssigners([$this->adminRole->id]);

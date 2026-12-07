@@ -83,7 +83,7 @@ class UserAdminAccessTest extends TestCase
             ->assertActionHidden('delete');
     }
 
-    public function test_only_roles_whose_list_has_yours_are_given(): void
+    public function test_protected_roles_are_given_only_by_the_listed(): void
     {
         $helper = $this->userWith(['view_any_user', 'update_any_user', 'assign_role_user', 'view_any_schedule']);
         $small = Role::create(['name' => 'Externo', 'guard_name' => 'web'])
@@ -91,8 +91,11 @@ class UserAdminAccessTest extends TestCase
         $big = Role::create(['name' => 'Admin', 'guard_name' => 'web'])
             ->givePermissionTo(Permission::firstOrCreate(['name' => 'delete_user', 'guard_name' => 'web']));
         $target = User::factory()->create(['approved_at' => now(), 'status' => true]);
-        // the helper's role gives Externo, not Admin (whatever their permissions)
-        \Illuminate\Support\Facades\DB::table('role_assigners')->insert(['role_id' => $small->id, 'assigner_role_id' => $helper->roles->first()->id]);
+        // the helper's role gives Externo, not Admin (protected: only Admins give it), whatever their permissions
+        \Illuminate\Support\Facades\DB::table('role_assigners')->insert([
+            ['role_id' => $small->id, 'assigner_role_id' => $helper->roles->first()->id],
+            ['role_id' => $big->id, 'assigner_role_id' => $big->id],
+        ]);
         $this->actingAs($helper);
 
         $options = \App\Services\RoleAssignment::options($helper);

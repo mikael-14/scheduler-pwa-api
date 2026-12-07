@@ -46,7 +46,7 @@ class Role extends SpatieRole implements Auditable
 		});
 	}
 
-	/** The roles whose members can give this one ("Can be assigned by"); none: only a super admin. */
+	/** The roles whose members can give this one ("Can be assigned by"); none: open, anyone allowed to give roles. */
 	public function assigners(): BelongsToMany
 	{
 		return $this->belongsToMany(self::class, 'role_assigners', 'role_id', 'assigner_role_id');
@@ -74,10 +74,10 @@ class Role extends SpatieRole implements Auditable
 		$names = fn() => $this->assigners()->pluck('name')->sort()->implode(', ');
 		$before = $names();
 
-		// the super admin role gives everything anyway
+		// the super admin role may be listed: it gives everything anyway, so listing only it
+		// protects a role for a super admin alone
 		$ids = static::query()
 			->whereKey(array_map('intval', $roleIds))
-			->where('name', '!=', \BezhanSalleh\FilamentShield\Support\Utils::getSuperAdminName())
 			->pluck('id')
 			->all();
 		$this->assigners()->sync($ids);

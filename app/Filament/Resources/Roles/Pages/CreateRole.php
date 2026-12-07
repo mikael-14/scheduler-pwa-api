@@ -13,8 +13,8 @@ use Override;
 
 /**
  * Shield's page, saving only the permissions RoleManagement::allowed lets this person give, and
- * "Can be assigned by" only for a super admin (for anyone else a new role starts with none: only
- * a super admin gives it, until one fills it in).
+ * "Can be assigned by" only for a super admin (for anyone else a new role starts with none: open,
+ * until a super admin protects it).
  */
 class CreateRole extends ShieldCreateRole
 {

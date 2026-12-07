@@ -56,9 +56,9 @@ class RoleResource extends ShieldRoleResource
                             // shown to who sees the role; changed only by a super admin (the pages check it again)
                             Select::make(self::ASSIGNERS)
                                 ->label(__('Can be assigned by'))
-                                ->helperText(__('Members of these roles can give this role (when approving users, or editing them with the permission to assign roles). Empty: only a super admin.'))
+                                ->helperText(__('Members of these roles can give this role (when approving users, or editing them with the permission to assign roles). Empty: anyone who can approve users or assign roles.'))
+                                // super_admin alone: only a super admin gives it
                                 ->options(fn() => \App\Models\Role::query()
-                                    ->where('name', '!=', Utils::getSuperAdminName())
                                     ->orderBy('name')
                                     ->pluck('name', 'id'))
                                 ->multiple()
@@ -87,9 +87,11 @@ class RoleResource extends ShieldRoleResource
                     ->label(__('Can be assigned by'))
                     ->badge()
                     ->color('gray')
-                    // the super admin role, and one with nobody: only by a super admin
-                    ->state(fn($record) => RoleManagement::isSuperAdminRole($record) ? [] : $record->assigners->pluck('name')->sort()->values()->all())
-                    ->placeholder(__('Only super admin')),
+                    // nobody listed: open; the super admin role: only a super admin
+                    ->state(fn($record) => RoleManagement::isSuperAdminRole($record)
+                        ? [__('Only super admin')]
+                        : $record->assigners->pluck('name')->sort()->values()->all())
+                    ->placeholder(__('Anyone who can assign roles')),
             ])
             ->modifyQueryUsing(fn($query) => $query->with('assigners:id,name'))
             ->toolbarActions([

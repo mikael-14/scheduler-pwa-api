@@ -8,8 +8,9 @@ use Spatie\Permission\Models\Role;
 
 /**
  * Who may give roles to whom, on the user create / edit pages and when approving an account:
- * - each role lists the roles whose members can give it (role_assigners, "Can be assigned by",
- *   set by a super admin); an empty list, and the super admin role, only a super admin
+ * - a role with an empty "Can be assigned by" (role_assigners, set by a super admin) is open:
+ *   anyone with the permission below gives it; one with a list is protected: only members of the
+ *   listed roles give it. The super admin role: only a super admin
  * - where: changing roles needs `assign_role_user` (seeing the roles, `view_any_role`, is not
  *   enough); giving them when approving an account, `approve_user`
  * - never one's own roles (no promoting or locking out oneself)
@@ -49,7 +50,7 @@ class RoleAssignment
 
     /**
      * @return array<int, string> id => name, the roles $actor may give: all for a super admin;
-     * otherwise the ones whose "Can be assigned by" has one of $actor's roles
+     * otherwise the open ones (empty "Can be assigned by") and the ones whose list has one of $actor's roles
      */
     public static function options(?User $actor): array
     {
@@ -63,7 +64,10 @@ class RoleAssignment
             ->where('guard_name', 'web')
             ->unless(self::isSuperAdmin($actor), fn($query) => $query
                 ->where('name', '!=', Utils::getSuperAdminName())
-                ->whereIn('id', fn($sub) => $sub->select('role_id')->from('role_assigners')->whereIn('assigner_role_id', $mine)))
+                // open (nobody listed), or protected with one of $actor's roles listed
+                ->where(fn($open) => $open
+                    ->whereNotIn('id', fn($sub) => $sub->select('role_id')->from('role_assigners'))
+                    ->orWhereIn('id', fn($sub) => $sub->select('role_id')->from('role_assigners')->whereIn('assigner_role_id', $mine))))
             ->orderBy('name')
             ->pluck('name', 'id')
             ->all();

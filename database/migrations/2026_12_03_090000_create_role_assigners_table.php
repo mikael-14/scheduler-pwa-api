@@ -8,8 +8,8 @@ return new class extends Migration
 {
     /**
      * Who can give each role (App\Services\RoleAssignment): role_id is given by members of
-     * assigner_role_id. Empty for a role = only a super admin gives it. Starts empty: a super admin
-     * fills it in the Roles screen ("Can be assigned by").
+     * assigner_role_id. Empty for a role = open: anyone allowed to give roles gives it. Starts empty:
+     * a super admin protects roles in the Roles screen ("Can be assigned by").
      */
     public function up(): void
     {
