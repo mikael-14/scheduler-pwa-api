@@ -575,5 +575,6 @@
     "Too Many Attempts.": "Demasiadas tentativas. Aguarde um pouco e tente novamente.",
     "Reminder: :count notification still needs you|Reminder: :count notifications still need you": "Lembrete: :count notificação ainda precisa de si|Lembrete: :count notificações ainda precisam de si",
     "Push reminders": "Lembretes por push",
-    "A push now and then while an important notification is unread (approvals, urgent coverage).": "Um push de tempos a tempos enquanto uma notificação importante estiver por ler (aprovações, cobertura urgente)."
+    "A push now and then while an important notification is unread (approvals, urgent coverage).": "Um push de tempos a tempos enquanto uma notificação importante estiver por ler (aprovações, cobertura urgente).",
+    "Owner": "Responsável"
 }

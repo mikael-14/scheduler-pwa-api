@@ -23,6 +23,10 @@ class ApiRouteGuardsTest extends TestCase
         // the service worker renews a push subscription the browser replaced: it has no app token,
         // the old subscription address is the proof (only an active, approved account's is accepted)
         'api/pwa/subscription/renew',
+        // read by phone calendar apps, with no sign-in: the feed's secret address (only an active,
+        // approved account's), and one schedule's file at a short-lived signed address
+        'api/calendar/feed/{token}.ics',
+        'api/calendar/events/{id}.ics',
     ];
 
     /** Signed in, but also while waiting for approval: the own account and its session. */

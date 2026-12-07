@@ -3,6 +3,7 @@
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\CalendarController;
 use App\Http\Controllers\Api\EmailVerificationController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\PasswordResetController;
@@ -104,6 +105,24 @@ Route::middleware(['auth:sanctum', 'active', 'approved'])->group(function () {
     Route::post('/notifications/read', [NotificationController::class, 'readMany']);
     Route::post('/notifications/unread', [NotificationController::class, 'unreadMany']);
     Route::post('/notifications/{id}/read', [NotificationController::class, 'read']);
+});
+
+// Schedules in the phone's calendar (Google / Apple Calendar), see CalendarController.
+// Read by the calendar apps, with no sign-in: the secret feed address, a signed one-schedule file.
+Route::get('calendar/feed/{token}.ics', [CalendarController::class, 'feed'])
+    ->where('token', '[A-Za-z0-9]+')
+    ->middleware('throttle:60,1')
+    ->name('calendar.feed');
+Route::get('calendar/events/{id}.ics', [CalendarController::class, 'schedule'])
+    ->whereNumber('id')
+    ->middleware(['signed:relative', 'throttle:60,1'])
+    ->name('calendar.schedule');
+
+Route::middleware(['auth:sanctum', 'active', 'approved'])->prefix('calendar')->group(function () {
+    Route::get('feed', [CalendarController::class, 'show']);
+    Route::post('feed', [CalendarController::class, 'regenerate'])->middleware('throttle:10,1');
+    Route::delete('feed', [CalendarController::class, 'destroy']);
+    Route::get('events/{id}/link', [CalendarController::class, 'scheduleLink'])->whereNumber('id');
 });
 
 // Profile: available to pending accounts too, the PWA reads `approved_at` from here

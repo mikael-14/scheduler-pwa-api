@@ -75,6 +75,7 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, Auditable
     protected $auditExclude = [
         'password',
         'remember_token',
+        'calendar_token',
     ];
 
     /** New accounts get every notification kind (same as the column defaults). */
@@ -96,6 +97,8 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, Auditable
         'password',
         'remember_token',
         'push_reminded_at',
+        // the secret of the calendar feed's address: only shown through CalendarController
+        'calendar_token',
     ];
 
     /**
