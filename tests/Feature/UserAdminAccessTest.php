@@ -40,7 +40,7 @@ class UserAdminAccessTest extends TestCase
 
     public function test_an_admin_cannot_edit_delete_or_impersonate_a_super_admin(): void
     {
-        $super = $this->userWith(self::ADMIN, 'super_admin');
+        $super = $this->userWith(self::ADMIN, 'Developer');
         $admin = $this->userWith(self::ADMIN);
         $this->actingAs($admin);
 

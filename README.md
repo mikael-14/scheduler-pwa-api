@@ -180,7 +180,7 @@ New VAPID keys: `php artisan webpush:vapid` (writes them into `.env`).
 php artisan key:generate
 php artisan migrate --force
 php artisan storage:link
-php artisan db:seed --force          # permissions + super_admin role
+php artisan db:seed --force          # permissions + the super admin role (Developer)
 php artisan app:create-admin         # your account: active, approved, super admin
 php artisan config:cache && php artisan route:cache && php artisan event:cache
 php artisan filament:optimize
@@ -250,11 +250,11 @@ For detailed documentation, visit: https://github.com/bezhansalleh/filament-shie
 ### Permissions and roles
 
 Roles are created in the admin panel (Shield → Roles); the code only checks permissions, never a
-role's name (except `super_admin`). `config/filament-shield.php` (`resources.manage`) lists exactly
+role's name (except `Developer`, the super admin role). `config/filament-shield.php` (`resources.manage`) lists exactly
 the permissions each resource has, and only ones something checks. After pulling changes, run
 `php artisan db:seed --class=PermissionsSeeder --force`: it creates new permissions, **deletes the
 ones no longer declared** (moving renamed ones onto the roles that had them first) and gives
-`super_admin` all of them.
+`Developer` (the super admin role) all of them.
 
 Only **approved, active** accounts use the app: before approval an account cannot open the agenda
 (API and panel), and switching "active" off blocks it on its next request. Every approved person
@@ -300,10 +300,10 @@ don't open (`ScheduleAdminAccessTest`).
 | `view_any_user` / `view_owned_user` | the users list / the list with only your own row (anyone else's page: 404) |
 | `update_any_user` / `update_owned_user` | edit others (see **never above yourself** below) / only yourself: name, email, avatar, language, notifications. The password only by its owner |
 | `create_user`, `delete_user`, `restore_user`, `restore_any_user` | create, delete (never yourself, nor someone with schedules; in bulk each person is checked as if alone), bring back users |
-| `approve_user` | approve new accounts: the Approve action (gives a role, never `super_admin` unless you are one, and tells the person), the dashboard counter and the users list filter |
-| `assign_role_user` | give roles to **others**: never your own, `super_admin` only by a super admin, and only roles whose permissions you have too. Seeing the roles (`view_any_role`) is not enough |
+| `approve_user` | approve new accounts: the Approve action (gives a role, never `Developer` unless you are a super admin, and tells the person), the dashboard counter and the users list filter |
+| `assign_role_user` | give roles to **others**: never your own, `Developer` only by a super admin, and only roles open to them or whose **Can be assigned by** lists one of their roles. Seeing the roles (`view_any_role`) is not enough |
 | `impersonate_user` | sign in as someone else who is active (never yourself, never above yourself) |
-| `view_any_role`, `view_role`, `create_role`, `update_role`, `delete_role` | manage roles (Shield's screen, the app's copy in `App\Filament\Resources\Roles`): never your own roles nor the `super_admin` one, only roles whose permissions you have, and a role only gets permissions you have yourself (the others are dropped, with a warning). A super admin may do all of it, but nobody deletes the `super_admin` role |
+| `view_any_role`, `view_role`, `create_role`, `update_role`, `delete_role` | manage roles (Shield's screen, the app's copy in `App\Filament\Resources\Roles`): never your own roles nor `Developer`, only roles whose permissions you have, and a role only gets permissions you have yourself (the others are dropped, with a warning). A super admin may do all of it, but nobody deletes the `Developer` role |
 | `view_any_audit`, `view_audit` | the change history (audits) and the login history |
 | `restore_audit` | put a schedule / type back as an audit recorded it |
 | `view_any_notification_log`, `view_notification_log` | the notifications sent |
@@ -493,7 +493,7 @@ What an **Admin** still cannot do, whatever is ticked (**never above yourself**,
 - edit, switch off, delete, restore, impersonate or give roles to a super admin, or to anyone with
   a permission the Admin lacks (another Admin with the same role is fine);
 - change their own roles, delete or impersonate themselves;
-- edit or delete the **Admin** role (their own) or the `super_admin` role, or any role with a
+- edit or delete the **Admin** role (their own) or the `Developer` role, or any role with a
   permission they lack; a role they edit only gets permissions they have;
 - give or take away a protected role whose **Can be assigned by** does not list one of their roles
   (it is not offered; whoever has it keeps it when they save that person's roles), or change that list;
@@ -503,12 +503,12 @@ So when the Admin role needs a new permission, a super admin adds it.
 
 **Can be assigned by** (table `role_assigners`, changed only by a super admin) lists, for each role,
 the roles whose members can give it. Empty means **open**: anyone with the permission below gives
-it, so protect **Admin** and **Developer** by listing who gives them (list only `super_admin` for
-a role only a super admin gives). It decides alone which roles
+it, so protect **Admin** by listing who gives it (list only `Developer` for a role only a super
+admin gives). It decides alone which roles
 someone gives (they do not need the role's permissions); where they give them still needs a
 permission: `approve_user` when approving an account, `assign_role_user` in the user form. It also
 decides who edits or deletes a role, together with `update_role` / `delete_role` and having all of
-its permissions. A new role starts open. The `super_admin` role is only given by a super admin.
+its permissions. A new role starts open. The `Developer` role is only given by a super admin.
 
 It protects the *role*, not the permissions in it: whoever has `create_role` / `update_role` can still
 put permissions they have in another role.
@@ -522,13 +522,14 @@ Other notes:
   good from the panel, and somebody with schedules is not deleted at all.
 - **Audits**: give `view_any_audit` and `view_audit` together; `restore_audit` puts a schedule,
   type or user back as an audit recorded it, still under the normal rules.
-- A role's name is free (only `super_admin` is special): the app checks permissions, never names.
+- A role's name is free (only `Developer` is special: it is the super admin role, set in
+  `config/filament-shield.php` `super_admin.name`): the app checks permissions, never names.
 
 `tests/Feature/RoleMatrixTest.php` creates these roles (without the optional boxes) and opens every admin page as each of them; it fails if the panel and this table disagree.
 
 **Setting it up:** run `PermissionsSeeder`, sign in as the super admin, create the five roles
 with the permissions above and, as super admin, fill in **Can be assigned by** on the roles to
-protect (at least Admin and Developer), then give people their roles when approving them.
+protect (at least Admin), then give people their roles when approving them.
 
 ### The primary type rule
 

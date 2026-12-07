@@ -21,11 +21,11 @@ class PanelLanguageTest extends TestCase
     {
         $this->withoutVite();
 
-        Role::firstOrCreate(['name' => 'super_admin', 'guard_name' => 'web']);
-        Gate::before(fn($user) => $user->hasRole('super_admin') ? true : null);
+        Role::firstOrCreate(['name' => 'Developer', 'guard_name' => 'web']);
+        Gate::before(fn($user) => $user->hasRole('Developer') ? true : null);
 
         $user = User::factory()->create(['approved_at' => now(), 'status' => true, 'locale' => $locale]);
-        $user->assignRole('super_admin');
+        $user->assignRole('Developer');
 
         // The session says the opposite, as if the language had been switched on the login page
         $other = $locale === 'en' ? 'pt' : 'en';
@@ -74,10 +74,10 @@ class PanelLanguageTest extends TestCase
     public function test_profile_language_is_written_to_the_switcher_cookie_for_the_login_page(): void
     {
         $this->withoutVite();
-        Role::firstOrCreate(['name' => 'super_admin', 'guard_name' => 'web']);
-        Gate::before(fn($user) => $user->hasRole('super_admin') ? true : null);
+        Role::firstOrCreate(['name' => 'Developer', 'guard_name' => 'web']);
+        Gate::before(fn($user) => $user->hasRole('Developer') ? true : null);
         $user = User::factory()->create(['approved_at' => now(), 'status' => true, 'locale' => 'en']);
-        $user->assignRole('super_admin');
+        $user->assignRole('Developer');
 
         $this->actingAs($user)
             ->withUnencryptedCookie(\App\Http\Middleware\ApplyUserLocale::SWITCHER_COOKIE, 'pt')
@@ -90,10 +90,10 @@ class PanelLanguageTest extends TestCase
     public function test_a_language_switched_in_the_session_renders_the_panel_without_changing_the_profile(): void
     {
         $this->withoutVite();
-        Role::firstOrCreate(['name' => 'super_admin', 'guard_name' => 'web']);
-        Gate::before(fn($user) => $user->hasRole('super_admin') ? true : null);
+        Role::firstOrCreate(['name' => 'Developer', 'guard_name' => 'web']);
+        Gate::before(fn($user) => $user->hasRole('Developer') ? true : null);
         $user = User::factory()->create(['approved_at' => now(), 'status' => true, 'locale' => 'pt']);
-        $user->assignRole('super_admin');
+        $user->assignRole('Developer');
 
         $html = $this->actingAs($user)
             ->withSession(['locale' => 'en', \App\Http\Middleware\ApplyUserLocale::SESSION_CHOICE => true])
@@ -200,10 +200,10 @@ class PanelLanguageTest extends TestCase
     public function test_admin_can_edit_notification_preferences_of_a_user(): void
     {
         $this->withoutVite();
-        Role::firstOrCreate(['name' => 'super_admin', 'guard_name' => 'web']);
-        Gate::before(fn($user) => $user->hasRole('super_admin') ? true : null);
+        Role::firstOrCreate(['name' => 'Developer', 'guard_name' => 'web']);
+        Gate::before(fn($user) => $user->hasRole('Developer') ? true : null);
         $admin = User::factory()->create(['approved_at' => now(), 'status' => true, 'locale' => 'en']);
-        $admin->assignRole('super_admin');
+        $admin->assignRole('Developer');
         $target = User::factory()->create(['approved_at' => now(), 'status' => true]);
 
         $html = $this->actingAs($admin)->get("/admin/users/{$target->id}/edit")->assertOk()->getContent();

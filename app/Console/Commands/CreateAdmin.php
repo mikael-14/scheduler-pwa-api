@@ -61,7 +61,7 @@ class CreateAdmin extends Command
         $user->email_verified_at ??= now();
         $user->save();
 
-        $role = Utils::createRole(); // super_admin, created when missing
+        $role = Utils::createRole(); // the super admin role (Developer), created when missing
         $role->syncPermissions(Utils::getPermissionModel()::pluck('id'));
         $user->assignRole($role);
 

@@ -43,7 +43,7 @@ class OtherScreensAccessTest extends TestCase
     {
         $tokens = ['view_any_token', 'view_token', 'create_token', 'update_token', 'delete_token'];
         $admin = $this->userWith($tokens);
-        $super = $this->userWith($tokens, 'super_admin');
+        $super = $this->userWith($tokens, 'Developer');
         $theirs = Token::findOrFail($super->createToken('phone')->accessToken->id);
         $mine = Token::findOrFail($admin->createToken('laptop')->accessToken->id);
 

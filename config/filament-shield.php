@@ -66,7 +66,8 @@ return [
 
     'super_admin' => [
         'enabled' => true,
-        'name' => 'super_admin',
+        // the super admin role (RoleAssignment::isSuperAdmin): its members can do everything
+        'name' => 'Developer',
         'define_via_gate' => false,
         'intercept_gate' => 'before',
     ],

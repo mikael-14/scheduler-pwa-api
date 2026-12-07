@@ -66,7 +66,7 @@ class RoleAuditTest extends TestCase
     public function test_a_roles_permissions_and_its_name_are_in_its_history(): void
     {
         $admin = User::factory()->create(['approved_at' => now(), 'status' => true]);
-        $admin->assignRole(Role::create(['name' => 'super_admin', 'guard_name' => 'web'])); // the Role model lets nobody rename above themselves
+        $admin->assignRole(Role::create(['name' => 'Developer', 'guard_name' => 'web'])); // the Role model lets nobody rename above themselves
         $this->actingAs($admin);
         $view = Permission::create(['name' => 'view_any_schedule', 'guard_name' => 'web']);
         $join = Permission::create(['name' => 'participate_schedule', 'guard_name' => 'web']);

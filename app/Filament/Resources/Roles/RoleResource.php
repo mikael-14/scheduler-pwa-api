@@ -57,7 +57,7 @@ class RoleResource extends ShieldRoleResource
                             Select::make(self::ASSIGNERS)
                                 ->label(__('Can be assigned by'))
                                 ->helperText(__('Members of these roles can give this role (when approving users, or editing them with the permission to assign roles). Empty: anyone who can approve users or assign roles.'))
-                                // super_admin alone: only a super admin gives it
+                                // the super admin role (Developer) alone: only a super admin gives it
                                 ->options(fn() => \App\Models\Role::query()
                                     ->orderBy('name')
                                     ->pluck('name', 'id'))

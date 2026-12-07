@@ -20,7 +20,7 @@ use Spatie\Permission\PermissionRegistrar;
  * - Permissions no longer declared (old widgets, actions nothing uses) are deleted, so the Roles
  *   screen only shows what does something. Ones renamed are first copied onto the roles that had
  *   them (RENAMED), so nobody loses access.
- * - The super_admin role is then given every permission, so new permissions reach it on each run.
+ * - The super admin role (Developer, config/filament-shield.php) is then given every permission, so new permissions reach it on each run.
  * - If SUPER_ADMIN_EMAIL is set and that user exists, they are given the role (shield:super-admin).
  *
  * Other roles keep the permissions they already have: new ones must be granted to them in the

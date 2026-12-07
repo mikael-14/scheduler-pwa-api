@@ -174,7 +174,7 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, Auditable
 
     public function isAdmin(): bool
     {
-        return $this->hasRole('super_admin') ? true : false;
+        return \App\Services\RoleAssignment::isSuperAdmin($this);
     }
 
     /**

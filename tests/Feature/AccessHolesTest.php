@@ -80,7 +80,7 @@ class AccessHolesTest extends TestCase
     public function test_seeing_the_roles_is_not_enough_to_give_them_not_even_to_oneself(): void
     {
         Filament::setCurrentPanel('admin');
-        $super = $this->role('super_admin');
+        $super = $this->role('Developer');
         $viewer = $this->userWith($this->role('viewer', ['view_any_role', 'update_owned_user', 'view_owned_user']));
 
         Livewire::actingAs($viewer)->test(EditUser::class, ['record' => $viewer->getRouteKey()])
@@ -88,7 +88,7 @@ class AccessHolesTest extends TestCase
             ->set('data.role', [$super->id])
             ->call('save');
 
-        $this->assertFalse($viewer->fresh()->hasRole('super_admin'));
+        $this->assertFalse($viewer->fresh()->hasRole('Developer'));
         $this->assertTrue($viewer->fresh()->hasRole('viewer'));
     }
 
@@ -96,12 +96,12 @@ class AccessHolesTest extends TestCase
     public function test_an_admin_gives_exactly_the_chosen_roles_but_never_super_admin(): void
     {
         Filament::setCurrentPanel('admin');
-        $super = $this->role('super_admin', [RoleAssignment::PERMISSION]); // as the seeder makes it: every permission
+        $super = $this->role('Developer', [RoleAssignment::PERMISSION]); // as the seeder makes it: every permission
         $novo = $this->role('Voluntário Novo');
         $experiente = $this->role('Voluntário Experiente');
         $admin = $this->userWith($this->role('admin', ['view_any_user', 'update_any_user', 'view_any_role', RoleAssignment::PERMISSION]));
         $volunteer = $this->userWith($novo);
-        // the admin gives the volunteer roles ("Can be assigned by"); super_admin is only ever a super admin's
+        // the admin gives the volunteer roles ("Can be assigned by"); Developer (super admin) is only ever a super admin's
         foreach ([$novo, $experiente] as $role) {
             \Illuminate\Support\Facades\DB::table('role_assigners')->insert(['role_id' => $role->id, 'assigner_role_id' => $admin->roles->first()->id]);
         }
@@ -109,7 +109,7 @@ class AccessHolesTest extends TestCase
         $this->actingAs($admin);
         $this->assertArrayNotHasKey($super->id, RoleAssignment::options($admin));
 
-        // super_admin sent anyway: refused, nothing changes
+        // Developer sent anyway: refused, nothing changes
         Livewire::test(EditUser::class, ['record' => $volunteer->getRouteKey()])
             ->assertFormFieldIsEnabled('role')
             ->set('data.role', [$experiente->id, $super->id])
@@ -135,10 +135,10 @@ class AccessHolesTest extends TestCase
         // a super admin's roles: only by a super admin
         $boss = $this->userWith($super);
         RoleAssignment::sync($admin, $boss, []);
-        $this->assertTrue($boss->fresh()->hasRole('super_admin'));
+        $this->assertTrue($boss->fresh()->hasRole('Developer'));
 
         RoleAssignment::sync($boss, $volunteer, [$super->id]);
-        $this->assertTrue($volunteer->fresh()->hasRole('super_admin'));
+        $this->assertTrue($volunteer->fresh()->hasRole('Developer'));
     }
 
     #[RunInSeparateProcess]

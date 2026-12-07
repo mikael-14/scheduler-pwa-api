@@ -94,7 +94,7 @@ class ShieldPermissionsTest extends TestCase
 
         $this->seed(\Database\Seeders\PermissionsSeeder::class);
 
-        $role = Role::where('name', 'super_admin')->firstOrFail();
+        $role = Role::where('name', 'Developer')->firstOrFail();
         $this->assertGreaterThan(0, Permission::count());
         $this->assertSame(Permission::count(), $role->permissions()->count());
         $this->assertTrue($admin->fresh()->can('create_any_schedule'));
@@ -141,9 +141,9 @@ class ShieldPermissionsTest extends TestCase
 
         Artisan::call('shield:super-admin', ['--user' => $user->id, '--panel' => 'admin']);
 
-        $role = Role::where('name', 'super_admin')->firstOrFail();
+        $role = Role::where('name', 'Developer')->firstOrFail();
         $this->assertSame(Permission::count(), $role->permissions()->count());
-        $this->assertTrue($user->fresh()->hasRole('super_admin'));
+        $this->assertTrue($user->fresh()->hasRole('Developer'));
         $this->assertTrue($user->fresh()->can('update_past_schedule'));
     }
 }

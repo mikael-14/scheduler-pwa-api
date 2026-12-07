@@ -21,7 +21,7 @@ class CreateAdminTest extends TestCase
         $this->assertNotNull($user->approved_at);
         $this->assertNotNull($user->email_verified_at);
         $this->assertTrue(Hash::check('secret123', $user->password));
-        $this->assertTrue($user->hasRole('super_admin'));
+        $this->assertTrue($user->hasRole('Developer'));
         $this->assertTrue($user->can('approve_schedule'));
         $this->assertTrue($user->can('all_day_schedule'));
 

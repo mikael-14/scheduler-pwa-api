@@ -70,7 +70,7 @@ class RoleAdminAccessTest extends TestCase
     public function test_nobody_edits_their_own_role_the_super_admin_role_or_a_bigger_one(): void
     {
         $admin = $this->userWith($this->role('Admin', [...self::ROLES, 'view_any_schedule']));
-        $super = $this->role('super_admin', self::ROLES);
+        $super = $this->role('Developer', self::ROLES);
         $bigger = $this->role('Auditor', ['view_any_audit']);
         $smaller = $this->role('Externo', ['view_any_schedule']);
         $this->actingAs($admin);
@@ -127,7 +127,7 @@ class RoleAdminAccessTest extends TestCase
     public function test_bulk_delete_skips_the_roles_you_could_not_delete_one_by_one(): void
     {
         $admin = $this->userWith($this->role('Admin', self::ROLES));
-        $super = $this->role('super_admin');
+        $super = $this->role('Developer');
         $bigger = $this->role('Auditor', ['view_any_audit']);
         $free = $this->role('Old');
         $this->actingAs($admin);
@@ -137,7 +137,7 @@ class RoleAdminAccessTest extends TestCase
             ->callAction(TestAction::make('delete')->table()->bulk());
 
         $this->assertNull(Role::where('name', 'Old')->first());
-        $this->assertNotNull(Role::where('name', 'super_admin')->first());
+        $this->assertNotNull(Role::where('name', 'Developer')->first());
         $this->assertNotNull(Role::where('name', 'Auditor')->first());
         $this->assertNotNull(Role::where('name', 'Admin')->first());
     }
