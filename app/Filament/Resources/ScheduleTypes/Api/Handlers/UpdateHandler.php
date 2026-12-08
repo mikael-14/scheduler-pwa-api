@@ -39,6 +39,11 @@ class UpdateHandler extends \App\Http\Handlers\ApprovedHandler
 
         if (!$model) return static::sendNotFoundResponse();
 
+        // only the types they manage (or `manage_all_schedule_type`): ScheduleTypeScope
+        if (! \App\Services\ScheduleTypeScope::can($request->user(), 'update_schedule_type', $model->id)) {
+            return response()->json(['message' => __('You can only change the schedule types you manage.')], 403);
+        }
+
         // only the validated fields: anything else (e.g. 'primary') is ignored
         $data = $request->validated();
         $model->fill(collect($data)->except('slots')->all());

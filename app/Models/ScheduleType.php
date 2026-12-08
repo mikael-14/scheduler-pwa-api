@@ -27,10 +27,13 @@ use OwenIt\Auditing\Contracts\Auditable;
  * @property Carbon|null $min_time
  * @property Carbon|null $max_time
  * @property bool $primary
+ * @property int|null $created_by  who created it: always one of its managers (ScheduleTypeManagers)
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * 
  * @property Collection|Schedule[] $schedules
+ * @property Collection|User[] $managers
+ * @property User|null $creator
  *
  * @package App\Models
  */
@@ -45,6 +48,21 @@ class ScheduleType extends Model implements Auditable
 	{
 		static::saved(fn() => \App\Services\ScheduleTypeRules::flush());
 		static::deleted(fn() => \App\Services\ScheduleTypeRules::flush());
+		static::deleted(fn() => \App\Services\ScheduleTypeScope::flush());
+
+		// Whoever creates a type is its creator and first manager (admin panel and API alike)
+		static::creating(function (ScheduleType $type) {
+			if (! $type->created_by && auth()->user() instanceof User) {
+				$type->created_by = auth()->id();
+			}
+		});
+		static::created(function (ScheduleType $type) {
+			$creator = $type->created_by ? User::find($type->created_by) : null;
+
+			if ($creator) {
+				\App\Services\ScheduleTypeManagers::addCreator($type, $creator);
+			}
+		});
 	}
 
 	protected $casts = [
@@ -56,7 +74,8 @@ class ScheduleType extends Model implements Auditable
 		'end' => 'datetime',
 		'min_time' => 'datetime',
 		'max_time' => 'datetime',
-		'primary' => 'bool'
+		'primary' => 'bool',
+		'created_by' => 'int',
 	];
 
 	protected $fillable = [
@@ -77,6 +96,18 @@ class ScheduleType extends Model implements Auditable
 	public function schedules()
 	{
 		return $this->hasMany(Schedule::class);
+	}
+
+	/** Who manages it: approves, edits and is told about its schedules (ScheduleTypeScope). */
+	public function managers()
+	{
+		return $this->belongsToMany(User::class, 'schedule_type_managers')->withTimestamps();
+	}
+
+	/** Who created it (not fillable: set on create, ScheduleType::booted). */
+	public function creator()
+	{
+		return $this->belongsTo(User::class, 'created_by');
 	}
 
 	/** Its fixed times, when it uses slots (shifts). */

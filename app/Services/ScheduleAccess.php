@@ -22,6 +22,9 @@ use Illuminate\Validation\ValidationException;
  * - `participate_schedule` / `cancel_participation_schedule`: join / leave other people's schedules.
  * - Approving / rejecting / setting any status is limited to the approval permissions, and the
  *   primary type has its own rule (PrimaryScheduleRule).
+ * - The approval, *_any_schedule, update_past and view_inactive permissions only hold on the types
+ *   the person manages (ScheduleTypeScope), unless they have `manage_all_schedule_type`. Without a
+ *   schedule (whole screens, form options) "somewhere" is enough; each schedule is checked on its own.
  */
 class ScheduleAccess
 {
@@ -40,41 +43,78 @@ class ScheduleAccess
         }
     }
 
-    /** Approvers and admins: may read internal notes and touch other people's schedules. */
-    public static function isStaff(User $user): bool
+    /**
+     * Approvers and admins: may read internal notes and touch other people's schedules. With a
+     * schedule, of its type; without, of at least one type.
+     */
+    public static function isStaff(User $user, ?Schedule $schedule = null): bool
     {
-        return $user->can('approve_schedule')
-            || $user->can('update_status_schedule')
-            || $user->can('update_any_schedule');
+        return static::has($user, 'approve_schedule', $schedule)
+            || static::has($user, 'update_status_schedule', $schedule)
+            || static::has($user, 'update_any_schedule', $schedule);
     }
 
     /** The internal note is read and written by staff only (API, admin panel, calendar). */
-    public static function seesInternalNote(mixed $user): bool
+    public static function seesInternalNote(mixed $user, ?Schedule $schedule = null): bool
     {
-        return $user instanceof User && static::isStaff($user);
+        return $user instanceof User && static::isStaff($user, $schedule);
     }
 
     /**
-     * What the shared agenda shows. With `view_inactive_schedule`, everything. Otherwise only
-     * pending and approved schedules, plus the person's own and the ones they take part in
-     * (whatever their status).
+     * From Schedule::saving: only staff of the schedule's type (its type as saved, so also after a
+     * move) write its internal note, on every path (admin form, calendar, API). Anyone else's change
+     * is dropped: the note keeps what it had (a new schedule: none). Tasks without a user are not limited.
+     */
+    public static function enforceInternalNote(Schedule $schedule): void
+    {
+        $user = auth()->user();
+
+        if (! $user instanceof User || static::$handingOver || ! $schedule->isDirty('internal_note')) {
+            return;
+        }
+
+        if (! static::seesInternalNote($user, $schedule)) {
+            $schedule->internal_note = $schedule->exists ? $schedule->getOriginal('internal_note') : null;
+        }
+    }
+
+    /**
+     * The permission on the schedule's type (ScheduleTypeScope), or, without a schedule, on at
+     * least one type.
+     */
+    public static function has(User $user, string $permission, ?Schedule $schedule = null): bool
+    {
+        return $schedule
+            ? ScheduleTypeScope::can($user, $permission, $schedule)
+            : ScheduleTypeScope::canSomewhere($user, $permission);
+    }
+
+    /**
+     * What the shared agenda shows. With `view_inactive_schedule`, everything of the types they
+     * manage (every type with `manage_all_schedule_type`). Otherwise only pending and approved
+     * schedules, plus the person's own and the ones they take part in (whatever their status).
      */
     public static function scopeVisible(Builder $query, User $user): Builder
     {
-        if ($user->can('view_inactive_schedule')) {
+        $seesInactive = $user->can('view_inactive_schedule');
+
+        if ($seesInactive && ScheduleTypeScope::bypasses($user)) {
             return $query;
         }
 
-        return $query->where(function (Builder $visible) use ($user) {
+        $managed = $seesInactive ? ScheduleTypeScope::managedTypeIds($user) : [];
+
+        return $query->where(function (Builder $visible) use ($user, $managed) {
             $visible->whereIn('status', [ScheduleStatus::Pending, ScheduleStatus::Approved])
                 ->orWhere('user_id', $user->id)
-                ->orWhereHas('schedule_users', fn(Builder $su) => $su->where('user_id', $user->id));
+                ->orWhereHas('schedule_users', fn(Builder $su) => $su->where('user_id', $user->id))
+                ->when($managed !== [], fn(Builder $q) => $q->orWhereIn('schedule_type_id', $managed));
         });
     }
 
     public static function canView(User $user, Schedule $schedule): bool
     {
-        return $user->can('view_inactive_schedule')
+        return ScheduleTypeScope::can($user, 'view_inactive_schedule', $schedule)
             || in_array($schedule->status, [ScheduleStatus::Pending, ScheduleStatus::Approved], true)
             || static::isOwnerOrParticipant($user, $schedule);
     }
@@ -86,13 +126,13 @@ class ScheduleAccess
 
         return $schedule->start
             && $schedule->start->copy()->setTimezone($tz)->lt(now($tz)->startOfDay())
-            && ! $user->can('update_past_schedule');
+            && ! ScheduleTypeScope::can($user, 'update_past_schedule', $schedule);
     }
 
     /** Its start time has come and the user lacks `update_past_schedule`: no more full edits or deleting. */
     public static function isStartLocked(User $user, Schedule $schedule): bool
     {
-        return static::hasStarted($schedule) && ! $user->can('update_past_schedule');
+        return static::hasStarted($schedule) && ! ScheduleTypeScope::can($user, 'update_past_schedule', $schedule);
     }
 
     /** Own schedules (or anyone's with `update_any_schedule`), everything, until they start. */
@@ -122,7 +162,7 @@ class ScheduleAccess
 
     private static function isOwnerOrEditor(User $user, Schedule $schedule): bool
     {
-        return $schedule->user_id === $user->id || $user->can('update_any_schedule');
+        return $schedule->user_id === $user->id || ScheduleTypeScope::can($user, 'update_any_schedule', $schedule);
     }
 
     /** What a started schedule keeps, for whoever lacks `update_past_schedule`. */
@@ -143,7 +183,7 @@ class ScheduleAccess
 
         // the start before this change: moving a started schedule to later does not unlock it
         $start = $schedule->getOriginal('start');
-        if (! $start || $start->gt(now()) || $user->can('update_past_schedule')) {
+        if (! $start || $start->gt(now()) || ScheduleTypeScope::can($user, 'update_past_schedule', $schedule)) {
             return;
         }
 
@@ -153,8 +193,31 @@ class ScheduleAccess
             static::fail('start', __('This schedule cannot be changed'), $problem);
         }
 
-        if ($schedule->isDirty('status') && ! static::canApprove($user)) {
+        if ($schedule->isDirty('status') && ! static::canApprove($user, $schedule)) {
             static::failStatus($problem);
+        }
+    }
+
+    /**
+     * From Schedule::saving: someone else's schedule moves to another type only if the person
+     * may edit it in both (`update_any_schedule` on each, ScheduleTypeScope). Their own moves
+     * freely; tasks without a user and slot hand-overs are not limited.
+     */
+    public static function enforceTypeScope(Schedule $schedule): void
+    {
+        $user = auth()->user();
+
+        if (! $user instanceof User || ! $schedule->exists || static::$handingOver || ! $schedule->isDirty('schedule_type_id')) {
+            return;
+        }
+
+        if ((int) $schedule->getOriginal('user_id') === $user->id && (int) $schedule->user_id === $user->id) {
+            return;
+        }
+
+        if (! ScheduleTypeScope::can($user, 'update_any_schedule', $schedule->getOriginal('schedule_type_id'))
+            || ! ScheduleTypeScope::can($user, 'update_any_schedule', $schedule->schedule_type_id)) {
+            static::fail('schedule_type_id', __('This action is unauthorized.'), __('You can only move schedules between the types you manage.'));
         }
     }
 
@@ -248,14 +311,14 @@ class ScheduleAccess
      * completed, which schedules:complete sets). Neither lets the holder edit a schedule's content
      * (that is `update_schedule`).
      */
-    public static function canApprove(User $user): bool
+    public static function canApprove(User $user, ?Schedule $schedule = null): bool
     {
-        return $user->can('approve_schedule') || $user->can('update_status_schedule');
+        return static::has($user, 'approve_schedule', $schedule) || static::has($user, 'update_status_schedule', $schedule);
     }
 
-    public static function canSetAnyStatus(User $user): bool
+    public static function canSetAnyStatus(User $user, ?Schedule $schedule = null): bool
     {
-        return $user->can('update_status_schedule');
+        return static::has($user, 'update_status_schedule', $schedule);
     }
 
     /** Its start time has come (a whole-day schedule: its first day has begun). */
@@ -271,7 +334,7 @@ class ScheduleAccess
     public static function canCancel(User $user, Schedule $schedule, ?ScheduleStatus $from = null): bool
     {
         return $user->can('update_schedule')
-            && ($schedule->user_id === $user->id || $user->can('update_any_schedule'))
+            && ($schedule->user_id === $user->id || ScheduleTypeScope::can($user, 'update_any_schedule', $schedule))
             && in_array($from ?? $schedule->status, [ScheduleStatus::Pending, ScheduleStatus::Approved], true)
             && ! static::hasStarted($schedule);
     }
@@ -279,7 +342,7 @@ class ScheduleAccess
     /** `update_status_schedule`: the owner of an approved (or completed) schedule did not come. */
     public static function canMarkNotShown(User $user, Schedule $schedule, ?ScheduleStatus $from = null): bool
     {
-        return static::canSetAnyStatus($user)
+        return static::canSetAnyStatus($user, $schedule)
             && static::hasStarted($schedule)
             && in_array($from ?? $schedule->status, [ScheduleStatus::Approved, ScheduleStatus::Completed], true);
     }
@@ -287,7 +350,7 @@ class ScheduleAccess
     /** The schedule's owner (or `update_status_schedule`): one of its approved participants did not come. */
     public static function canMarkParticipantNotShown(User $user, Schedule $schedule, ScheduleUser $participant, ?ScheduleStatus $from = null): bool
     {
-        return ($schedule->user_id === $user->id || static::canSetAnyStatus($user))
+        return ($schedule->user_id === $user->id || static::canSetAnyStatus($user, $schedule))
             && static::hasStarted($schedule)
             && in_array($from ?? $participant->status, [ScheduleStatus::Approved, ScheduleStatus::Completed], true);
     }
@@ -305,8 +368,8 @@ class ScheduleAccess
 
         return match ($to) {
             ScheduleStatus::Pending => true,
-            ScheduleStatus::Approved, ScheduleStatus::Rejected => static::canApprove($user),
-            ScheduleStatus::Cancelled => static::canSetAnyStatus($user) || ($from && static::canCancel($user, $schedule, $from)),
+            ScheduleStatus::Approved, ScheduleStatus::Rejected => static::canApprove($user, $schedule),
+            ScheduleStatus::Cancelled => static::canSetAnyStatus($user, $schedule) || ($from && static::canCancel($user, $schedule, $from)),
             ScheduleStatus::NotShown => $from !== null && static::canMarkNotShown($user, $schedule, $from),
             ScheduleStatus::Completed => false,
         };
@@ -372,16 +435,24 @@ class ScheduleAccess
         }
     }
 
-    /** Whether the user may choose the owner: `create_any_schedule` on a new one, `update_any_schedule` after. */
+    /**
+     * Whether the user may choose the owner: `create_any_schedule` on a new one, `update_any_schedule`
+     * after, on the schedule's type (a new one without its type yet: on at least one type; the
+     * save checks it again with the type, enforceOwner).
+     */
     public static function maySetOwner(?User $user, ?Schedule $schedule = null): bool
     {
         if (! $user) {
             return false;
         }
 
-        return $schedule?->exists
-            ? $user->can('update_any_schedule')
-            : $user->can('create_any_schedule');
+        if ($schedule?->exists) {
+            return ScheduleTypeScope::can($user, 'update_any_schedule', $schedule);
+        }
+
+        return $schedule && $schedule->schedule_type_id
+            ? ScheduleTypeScope::can($user, 'create_any_schedule', $schedule)
+            : ScheduleTypeScope::canSomewhere($user, 'create_any_schedule');
     }
 
     /**
@@ -448,14 +519,17 @@ class ScheduleAccess
 
     public static function canDelete(User $user, Schedule $schedule): bool
     {
-        return ($schedule->user_id === $user->id || $user->can('delete_any_schedule'))
+        return ($schedule->user_id === $user->id || ScheduleTypeScope::can($user, 'delete_any_schedule', $schedule))
             && ! static::isStartLocked($user, $schedule);
     }
 
-    /** Whose schedule is being created: only `create_any_schedule` may book for someone else. */
+    /**
+     * Whose schedule is being created: only `create_any_schedule` may book for someone else (on a
+     * type they manage: the save checks it with the type, enforceOwner).
+     */
     public static function ownerForCreate(User $user, mixed $requestedUserId): int
     {
-        if ($requestedUserId && $user->can('create_any_schedule')) {
+        if ($requestedUserId && ScheduleTypeScope::canSomewhere($user, 'create_any_schedule')) {
             return (int) $requestedUserId;
         }
 
@@ -470,15 +544,15 @@ class ScheduleAccess
     {
         $allowed = [ScheduleStatus::Pending];
 
-        if (static::canSetAnyStatus($user) || ! $schedule || static::canCancel($user, $schedule)) {
+        if (static::canSetAnyStatus($user, $schedule) || ! $schedule || static::canCancel($user, $schedule)) {
             $allowed[] = ScheduleStatus::Cancelled;
         }
 
-        if (static::canApprove($user)) {
+        if (static::canApprove($user, $schedule)) {
             $allowed = [...$allowed, ScheduleStatus::Approved, ScheduleStatus::Rejected];
         }
 
-        if (static::canSetAnyStatus($user) && (! $schedule || static::hasStarted($schedule))) {
+        if (static::canSetAnyStatus($user, $schedule) && (! $schedule || static::hasStarted($schedule))) {
             $allowed[] = ScheduleStatus::NotShown;
         }
 

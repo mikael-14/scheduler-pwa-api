@@ -165,7 +165,9 @@ class PanelLanguageTest extends TestCase
         // approve-only role: sees the page, the badge and just the pending row
         $approver = User::factory()->create(['approved_at' => now(), 'status' => true, 'locale' => 'pt']);
         $role = Role::firstOrCreate(['name' => 'approver', 'guard_name' => 'web']);
-        $role->givePermissionTo(\Spatie\Permission\Models\Permission::firstOrCreate(['name' => 'approve_schedule', 'guard_name' => 'web']));
+        foreach (static::onEveryType(['approve_schedule']) as $permission) {
+            $role->givePermissionTo(\Spatie\Permission\Models\Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'web']));
+        }
         $approver->assignRole($role);
 
         $html = $this->actingAs($approver)->get('/admin/approvals')->assertOk()->getContent();

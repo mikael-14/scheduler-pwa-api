@@ -34,6 +34,10 @@ class ScheduleTypeApiTest extends TestCase
 
     private function actingWith(array $permissions): User
     {
+        $permissions = static::onEveryType($permissions);
+        foreach ($permissions as $name) {
+            Permission::firstOrCreate(['name' => $name, 'guard_name' => 'web']);
+        }
         $user = User::factory()->create(['approved_at' => now(), 'status' => true]);
         $user->givePermissionTo($permissions);
         Sanctum::actingAs($user);

@@ -87,7 +87,7 @@ class CalendarWidget extends FullCalendarWidget
                         'all_day'          => $record->all_day,
                         'description'      => $record->description,
                         // staff only: for others it never reaches the browser
-                        ...(ScheduleAccess::seesInternalNote(auth()->user()) ? ['internal_note' => $record->internal_note] : []),
+                        ...(ScheduleAccess::seesInternalNote(auth()->user(), $record) ? ['internal_note' => $record->internal_note] : []),
                         'status'           => $record->status,
                     ]);
                 }),

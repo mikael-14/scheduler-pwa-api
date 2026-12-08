@@ -25,6 +25,7 @@ class AllNotificationsTest extends TestCase
 
     private function person(array $permissions, array $attributes = [], string $role = 'volunteer'): User
     {
+        $permissions = static::onEveryType($permissions);
         foreach ($permissions as $permission) {
             Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'web']);
         }

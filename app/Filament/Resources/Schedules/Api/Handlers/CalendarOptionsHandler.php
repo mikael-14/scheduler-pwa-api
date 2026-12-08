@@ -38,7 +38,8 @@ class CalendarOptionsHandler extends ApprovedHandler
     public function handler(Request $request)
     {
         $types = ScheduleTypeRules::activeTypes();
-        $seesEveryStatus = $request->user()->can('view_inactive_schedule');
+        // on the types they manage (ScheduleTypeScope::scopeVisible): the filter finds those
+        $seesEveryStatus = \App\Services\ScheduleTypeScope::canSomewhere($request->user(), 'view_inactive_schedule');
 
         return response()->json([
             'data' => [

@@ -35,7 +35,7 @@ class ScheduleTransformer extends JsonResource
 
         // The internal note is for staff only, never for the people on the shared agenda
         $user = $request->user();
-        if (! $user || ! ScheduleAccess::isStaff($user)) {
+        if (! $user || ! ScheduleAccess::isStaff($user, $this->resource)) {
             unset($data['internal_note']);
         }
 
@@ -47,7 +47,7 @@ class ScheduleTransformer extends JsonResource
             ? ['id' => $owner->id, 'name' => $owner->name, 'avatar_url' => $this->avatarUrl($owner)]
             : null;
 
-        $approver = $user && ScheduleAccess::canApprove($user);
+        $approver = $user && ScheduleAccess::canApprove($user, $this->resource);
 
         // participants have the schedule's status: nobody decides on them one by one
         $data['schedule_users'] = $this->resource->schedule_users->map(function ($scheduleUser) use ($user) {
@@ -116,7 +116,7 @@ class ScheduleTransformer extends JsonResource
             'update_description' => $user->can('update_schedule') && ScheduleAccess::canUpdateDescription($user, $schedule),
             // its creator, before it starts (deleting is only done in the admin panel)
             'cancel' => ScheduleAccess::canCancel($user, $schedule),
-            'approve' => ScheduleAccess::canApprove($user) && $status === ScheduleStatus::Pending,
+            'approve' => ScheduleAccess::canApprove($user, $schedule) && $status === ScheduleStatus::Pending,
             // update_status_schedule, once it started: its owner did not come
             'not_shown' => ScheduleAccess::canMarkNotShown($user, $schedule),
             // join / leave someone else's schedule (participate_schedule / cancel_participation_schedule)

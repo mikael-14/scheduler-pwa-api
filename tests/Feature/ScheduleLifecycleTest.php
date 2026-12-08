@@ -29,6 +29,7 @@ class ScheduleLifecycleTest extends TestCase
 
     private function user(array $permissions): User
     {
+        $permissions = static::onEveryType($permissions);
         static $n = 0;
         $user = User::factory()->create(['approved_at' => now(), 'status' => true]);
         $role = Role::create(['name' => 'lifecycle-' . ++$n, 'guard_name' => 'web']);

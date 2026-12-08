@@ -21,7 +21,7 @@ class ViewSchedule extends ViewRecord
     /** The page sends the record's columns to the browser: the internal note only to staff. */
     protected function mutateFormDataBeforeFill(array $data): array
     {
-        if (! ScheduleAccess::seesInternalNote(Filament::auth()->user())) {
+        if (! ScheduleAccess::seesInternalNote(Filament::auth()->user(), $this->getRecord())) {
             unset($data['internal_note']);
         }
 
@@ -31,7 +31,7 @@ class ViewSchedule extends ViewRecord
     protected function getHeaderActions(): array
     {
         $canDecide = fn(Schedule $record): bool => $record->status === ScheduleStatus::Pending
-            && ScheduleAccess::canApprove(Filament::auth()->user());
+            && ScheduleAccess::canApprove(Filament::auth()->user(), $record);
 
         return [
             // Schedule::approve / reject: participants follow, and the primary rule is checked

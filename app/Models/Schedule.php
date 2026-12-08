@@ -79,6 +79,10 @@ class Schedule extends Model implements Auditable, HasAllowedFields, HasAllowedF
 		static::saving(fn(Schedule $schedule) => \App\Services\ScheduleAccess::enforceOwner($schedule));
 		// Started: times, type, owner and status are fixed without update_past_schedule (description only)
 		static::saving(fn(Schedule $schedule) => \App\Services\ScheduleAccess::enforceStartLock($schedule));
+		// Someone else's schedule changes type only between types the person manages (ScheduleTypeScope)
+		static::saving(fn(Schedule $schedule) => \App\Services\ScheduleAccess::enforceTypeScope($schedule));
+		// The internal note is written by staff of the schedule's type only (ScheduleTypeScope)
+		static::saving(fn(Schedule $schedule) => \App\Services\ScheduleAccess::enforceInternalNote($schedule));
 		// Moved to a type without slots (shifts): it is no longer on a slot
 		static::saving(function (Schedule $schedule) {
 			if ($schedule->schedule_type_slot_id && $schedule->isDirty('schedule_type_id')

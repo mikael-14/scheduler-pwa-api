@@ -90,7 +90,7 @@ class ScheduleUserObserver
 
         $recipients = collect([$schedule->user])
             ->merge($schedule->schedule_users->pluck('user'))
-            ->merge(ScheduleObserver::approvers())
+            ->merge(ScheduleObserver::approvers($schedule))
             ->filter(fn(?User $person) => $person
                 && $person->id !== $user->id
                 && $person->id !== auth()->id()

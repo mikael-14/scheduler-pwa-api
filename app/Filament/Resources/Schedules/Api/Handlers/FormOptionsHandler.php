@@ -8,6 +8,7 @@ use App\Models\ScheduleType;
 use App\Models\User;
 use App\Services\ScheduleAccess;
 use App\Services\ScheduleTypeRules;
+use App\Services\ScheduleTypeScope;
 use Illuminate\Http\Request;
 
 class FormOptionsHandler extends ApprovedHandler
@@ -35,9 +36,11 @@ class FormOptionsHandler extends ApprovedHandler
     {
         $actor = $request->user();
 
-        // each type with its rules (ScheduleTypeRules: the same ones the API enforces)
+        // each type with its rules (ScheduleTypeRules: the same ones the API enforces), and whether
+        // the user manages it: the `can` flags below only hold on the types they manage
         $types = ScheduleTypeRules::activeTypes()
-            ->map(fn(ScheduleType $type) => (new ScheduleTypeRules($type))->toArray())
+            ->map(fn(ScheduleType $type) => (new ScheduleTypeRules($type))->toArray()
+                + ['managed' => ScheduleTypeScope::manages($actor, $type->id)])
             ->values();
 
         $people = User::query()
@@ -64,11 +67,12 @@ class FormOptionsHandler extends ApprovedHandler
                     ->unique(fn(ScheduleStatus $status) => $status->value)
                     ->map(fn(ScheduleStatus $status) => ['value' => $status->value, 'label' => $status->getLabel()])
                     ->values(),
+                // on at least one type: each is only on the types marked `managed` (ScheduleTypeScope)
                 'can' => [
-                    'book_for_others' => $actor->can('create_any_schedule'),
+                    'book_for_others' => ScheduleTypeScope::canSomewhere($actor, 'create_any_schedule'),
                     // editing: give a schedule to another owner (the API ignores the owner otherwise)
-                    'hand_over' => $actor->can('update_any_schedule'),
-                    'past_dates' => $actor->can('update_past_schedule'),
+                    'hand_over' => ScheduleTypeScope::canSomewhere($actor, 'update_any_schedule'),
+                    'past_dates' => ScheduleTypeScope::canSomewhere($actor, 'update_past_schedule'),
                     // whole-day schedules (no hours), on types that allow them
                     'all_day' => \App\Services\AllDayRule::mayBook($actor),
                     'internal_note' => ScheduleAccess::isStaff($actor),

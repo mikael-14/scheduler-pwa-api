@@ -121,7 +121,12 @@ class ScheduleForm
                 // staff only; hidden fields are not saved, so others cannot change it either
                 Textarea::make('internal_note')
                     ->autosize()
-                    ->visible(fn() => ScheduleAccess::seesInternalNote(Filament::auth()->user())),
+                    // staff of the schedule's type (ScheduleTypeScope): the type chosen in the form,
+                    // so a new schedule shows it once a type they manage is picked (also enforced on save)
+                    ->visible(fn($record, Get $get) => ScheduleAccess::seesInternalNote(
+                        Filament::auth()->user(),
+                        new \App\Models\Schedule(['schedule_type_id' => $get('schedule_type_id') ?: ($record instanceof \App\Models\Schedule ? $record->schedule_type_id : null)])
+                    )),
                 ToggleButtons::make('status')
                     ->inline()
                     ->default(ScheduleStatus::Pending->value)
@@ -143,7 +148,7 @@ class ScheduleForm
                         );
                     }, merge: true)
                     // started: only approvers / admins change it (not shown, ...), as enforced on save
-                    ->disabled(fn($record) => self::onlyDescription($record) && ! ScheduleAccess::canApprove(Filament::auth()->user()))
+                    ->disabled(fn($record) => self::onlyDescription($record) && ! ScheduleAccess::canApprove(Filament::auth()->user(), $record instanceof \App\Models\Schedule ? $record : null))
                     ->columnSpanFull(),
                 Repeater::make('schedules')
                     // a new slot booking: the others take the slot themselves

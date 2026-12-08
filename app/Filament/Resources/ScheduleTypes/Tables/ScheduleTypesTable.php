@@ -80,6 +80,12 @@ class ScheduleTypesTable
                         : null)
                     ->sortable()
                     ->toggleable(),
+                // who manages it (ScheduleTypeScope)
+                TextColumn::make('managers.name')
+                    ->label(__('Managers'))
+                    ->badge()
+                    ->placeholder('-')
+                    ->toggleable(),
                 TextColumn::make('created_at')
                     ->dateTime(config('app.date_time_format'))
                     ->sortable()
@@ -99,6 +105,14 @@ class ScheduleTypesTable
                     ->label(__('No time')),
                 TernaryFilter::make('uses_slots')
                     ->label(__('Slots')),
+                // the types the signed-in user is a manager of
+                Filter::make('managed_by_me')
+                    ->label(__('Managed by me'))
+                    ->toggle()
+                    ->query(fn(Builder $query) => $query->whereHas(
+                        'managers',
+                        fn(Builder $managers) => $managers->whereKey(\Filament\Facades\Filament::auth()->id())
+                    )),
                 Filter::make('description')
                     ->schema([
                         TextInput::make('description')

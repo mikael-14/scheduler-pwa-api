@@ -33,10 +33,11 @@ class NotificationsTest extends TestCase
     {
         $user = $this->user(['locale' => 'pt']);
         $role = Role::firstOrCreate(['name' => 'approver', 'guard_name' => 'web']);
-        foreach (['view_any_schedule', 'view_schedule', 'approve_schedule'] as $name) {
+        $permissions = static::onEveryType(['view_any_schedule', 'view_schedule', 'approve_schedule']);
+        foreach ($permissions as $name) {
             Permission::firstOrCreate(['name' => $name, 'guard_name' => 'web']);
         }
-        $role->syncPermissions(['view_any_schedule', 'view_schedule', 'approve_schedule']);
+        $role->syncPermissions($permissions);
         $user->assignRole($role);
 
         return $user;
@@ -55,6 +56,7 @@ class NotificationsTest extends TestCase
 
     private function userWithPermissions(array $permissions, array $attributes = []): User
     {
+        $permissions = static::onEveryType($permissions);
         static $n = 0;
         $n++;
 

@@ -37,6 +37,9 @@ class AppServiceProvider extends ServiceProvider
 
         // "All notifications": remembers what was booked in this request / job only
         $this->app->scoped(\App\Services\ScheduleActivityFeed::class);
+
+        // Who manages which schedule type: looked up once per request / job (ScheduleTypeScope)
+        $this->app->scoped(\App\Services\ScheduleTypeScope::CACHE, fn() => new \ArrayObject());
     }
 
     /**

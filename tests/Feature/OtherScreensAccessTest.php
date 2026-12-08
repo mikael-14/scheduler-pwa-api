@@ -23,6 +23,7 @@ class OtherScreensAccessTest extends TestCase
 
     private function userWith(array $permissions, ?string $roleName = null): User
     {
+        $permissions = static::onEveryType($permissions);
         $role = Role::firstOrCreate(['name' => $roleName ?? 'r' . uniqid(), 'guard_name' => 'web']);
         foreach ($permissions as $permission) {
             $role->givePermissionTo(Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'web']));

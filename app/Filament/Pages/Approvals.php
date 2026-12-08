@@ -12,7 +12,8 @@ use Filament\Support\Icons\Heroicon;
 /**
  * The approver's inbox: the pending schedules, with approve/reject on each row. Participants are
  * not decided on their own: they share the schedule's status.
- * Same audience as the widget it hosts (approve_schedule or update_status_schedule).
+ * Same audience as the widget it hosts (approve_schedule or update_status_schedule), and only
+ * the schedules of the types the user manages (ScheduleTypeScope).
  */
 class Approvals extends Page
 {
@@ -45,7 +46,16 @@ class Approvals extends Page
     /** How many schedules are waiting, so approvers see it without opening the page. */
     public static function getNavigationBadge(): ?string
     {
-        $count = Schedule::query()->where('status', ScheduleStatus::Pending)->count();
+        $user = \Filament\Facades\Filament::auth()->user();
+
+        if (! $user) {
+            return null;
+        }
+
+        // of the types they manage (ScheduleTypeScope)
+        $count = \App\Services\ScheduleTypeScope::scope(Schedule::query(), $user)
+            ->where('status', ScheduleStatus::Pending)
+            ->count();
 
         return $count > 0 ? (string) $count : null;
     }

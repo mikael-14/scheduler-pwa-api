@@ -232,8 +232,11 @@ return [
                 'view_any',
                 'view',
                 'create',
+                // update / delete (and the scoped schedule permissions) only on the types one manages
                 'update',
                 'delete',
+                // every type, managed or not: see App\Services\ScheduleTypeScope
+                'manage_all',
             ],
             // read-only history; restore = put a schedule / type back as it was
             App\Filament\Resources\Audits\AuditResource::class => [

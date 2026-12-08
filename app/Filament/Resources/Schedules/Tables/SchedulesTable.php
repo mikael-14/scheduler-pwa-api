@@ -115,9 +115,14 @@ class SchedulesTable
                     ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('internal_note')
                     ->label(__('Internal Note'))
-                    // staff only (ScheduleAccess::seesInternalNote): hidden, it is not searched either
+                    // staff only (ScheduleAccess::seesInternalNote): hidden, it is not searched either;
+                    // and only of the types they manage (ScheduleTypeScope), shown and searched
                     ->visible(fn() => \App\Services\ScheduleAccess::seesInternalNote(Filament::auth()->user()))
-                    ->searchable()
+                    ->state(fn(Schedule $record) => \App\Services\ScheduleAccess::seesInternalNote(Filament::auth()->user(), $record) ? $record->internal_note : null)
+                    ->searchable(query: fn(\Illuminate\Database\Eloquent\Builder $query, string $search) => $query->where(
+                        fn(\Illuminate\Database\Eloquent\Builder $note) => \App\Services\ScheduleTypeScope::scope($note, Filament::auth()->user())
+                            ->where('internal_note', 'like', '%' . $search . '%')
+                    ))
                     ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('created_at')
                     ->label(__('Created At'))
@@ -213,7 +218,8 @@ class SchedulesTable
                     })
                     ->visible(
                         fn(Schedule $record): bool => $record->status === ScheduleStatus::Pending && 
-                        (Filament::auth()->user()->can(('approve_schedule')) ||Filament::auth()->user()->can(('update_status_schedule')))
+                        // only on the types the user manages (ScheduleTypeScope)
+                        \App\Services\ScheduleAccess::canApprove(Filament::auth()->user(), $record)
                     ),
                 Action::make('infolist')->label(__('View'))->url(fn ($record) => ScheduleResource::getUrl('infolist', ['record' => $record,]))->icon('heroicon-o-eye')->iconButton(),
                 EditAction::make()->iconButton(),
@@ -231,8 +237,11 @@ class SchedulesTable
                         ->icon('heroicon-o-check')
                         ->requiresConfirmation()
                         ->action(function (Collection $records) {
-                            $records->each(function ($record) {
-                                if ($record->status === ScheduleStatus::Pending) {
+                            $user = Filament::auth()->user();
+
+                            $records->each(function ($record) use ($user) {
+                                // the ones of types the user does not manage are left as they are
+                                if ($record->status === ScheduleStatus::Pending && \App\Services\ScheduleAccess::canApprove($user, $record)) {
                                     $record->update([
                                         'status' => ScheduleStatus::Approved,
                                     ]);
@@ -248,10 +257,7 @@ class SchedulesTable
                         })
                         ->deselectRecordsAfterCompletion()
                         ->successNotificationTitle(__('Records approved successfully'))
-                        ->visible(
-                            fn(): bool => (Filament::auth()->user()->can(('approve_schedule'))) ||
-                                (Filament::auth()->user()->can(('update_status_schedule')))
-                        ),
+                        ->visible(fn(): bool => \App\Services\ScheduleAccess::canApprove(Filament::auth()->user())),
                 ]),
             ]);
     }

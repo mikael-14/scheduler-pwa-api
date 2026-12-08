@@ -55,6 +55,8 @@ class AdminPanelProvider extends PanelProvider
             ->colors([
                 'primary' => Color::Fuchsia,
             ])
+            // installable as an app (desktop shortcut / home screen icon): see routes/web.php
+            ->renderHook(PanelsRenderHook::HEAD_END, fn (): string => view('partials.admin-pwa-head')->render())
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
             ->pages([

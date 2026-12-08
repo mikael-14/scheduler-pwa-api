@@ -64,7 +64,7 @@ class UpdateHandler extends ApprovedHandler
             && ScheduleAccess::canUpdateDescription($actor, $schedule)
             && array_diff(array_keys($request->all()), ['description', 'internal_note']) === [];
 
-        if (! ($statusOnly && ScheduleAccess::canSetAnyStatus($actor)) && ! $mayEditContent && ! $descriptionOnly) {
+        if (! ($statusOnly && ScheduleAccess::canSetAnyStatus($actor, $schedule)) && ! $mayEditContent && ! $descriptionOnly) {
             return ScheduleAccess::onlyDescription($actor, $schedule) && $actor->can('update_schedule')
                 ? $this->forbidden(__('This schedule has already started: only its description can be changed.'))
                 : $this->forbidden(__('You can only change your own schedules.'));
@@ -72,15 +72,19 @@ class UpdateHandler extends ApprovedHandler
 
         // a description-only change is validated as a partial one, also through PUT
         $data = $request->validate($this->scheduleRules($this->partial || $descriptionOnly));
-        $staff = ScheduleAccess::isStaff($actor);
-        $canApprove = $actor->can('approve_schedule') || $actor->can('update_status_schedule');
+        // staff of the schedule's type (ScheduleTypeScope); moving it to another type is checked on save
+        $staff = ScheduleAccess::isStaff($actor, $schedule);
+        $mayHandOver = ScheduleAccess::maySetOwner($actor, $schedule);
 
-        return DB::transaction(function () use ($data, $actor, $schedule, $staff, $canApprove) {
+        return DB::transaction(function () use ($data, $actor, $schedule, $staff, $mayHandOver) {
             $originalStatus = $schedule->status;
 
             $schedule->fill(Arr::only($data, ['start', 'end', 'all_day', 'description', 'schedule_type_id']));
 
-            if (array_key_exists('user_id', $data) && $data['user_id'] && $actor->can('update_any_schedule')) {
+            // may approve it in its (new) type: otherwise a moved approved schedule waits again
+            $canApprove = ScheduleAccess::canApprove($actor, $schedule);
+
+            if (array_key_exists('user_id', $data) && $data['user_id'] && $mayHandOver) {
                 $schedule->user_id = (int) $data['user_id'];
             }
 

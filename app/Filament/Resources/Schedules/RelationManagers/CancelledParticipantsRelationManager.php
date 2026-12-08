@@ -50,7 +50,7 @@ class CancelledParticipantsRelationManager extends RelationManager
     {
         $user = Filament::auth()->user();
 
-        return $user && $user->can('update_any_schedule') && ScheduleAccess::canUpdate($user, $schedule);
+        return $user && \App\Services\ScheduleTypeScope::can($user, 'update_any_schedule', $schedule) && ScheduleAccess::canUpdate($user, $schedule);
     }
 
     public function table(Table $table): Table

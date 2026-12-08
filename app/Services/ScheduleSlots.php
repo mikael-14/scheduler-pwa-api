@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Enums\ScheduleStatus;
 use App\Models\Schedule;
+use App\Services\ScheduleTypeScope;
 use App\Models\ScheduleTypeSlot;
 use App\Models\ScheduleUser;
 use App\Models\User;
@@ -67,7 +68,9 @@ class ScheduleSlots
 
         $actor = auth()->user();
         $owner = $actor;
-        if (filled($data['user_id'] ?? null) && (int) $data['user_id'] !== $actor?->id && ScheduleAccess::maySetOwner($actor)) {
+        // booking for someone else: `create_any_schedule` on the slot's type (ScheduleTypeScope)
+        if (filled($data['user_id'] ?? null) && (int) $data['user_id'] !== $actor?->id
+            && ScheduleTypeScope::can($actor, 'create_any_schedule', $slot->schedule_type_id)) {
             $owner = User::find($data['user_id']) ?? $actor;
         }
 
@@ -90,7 +93,7 @@ class ScheduleSlots
             return __('This schedule type is not active.');
         }
 
-        if ($slot->start->lte(now()) && ! $user->can('update_past_schedule')) {
+        if ($slot->start->lte(now()) && ! ScheduleTypeScope::can($user, 'update_past_schedule', $slot->schedule_type_id)) {
             return __('This slot has already started.');
         }
 

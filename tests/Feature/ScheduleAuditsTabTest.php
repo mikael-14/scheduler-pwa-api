@@ -38,6 +38,7 @@ class ScheduleAuditsTabTest extends TestCase
 
     private function userWith(array $permissions): User
     {
+        $permissions = static::onEveryType($permissions);
         $user = User::factory()->create(['approved_at' => now(), 'status' => true]);
         $role = Role::create(['name' => 'role-' . $user->id, 'guard_name' => 'web']);
         foreach ($permissions as $permission) {

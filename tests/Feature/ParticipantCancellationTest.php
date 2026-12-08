@@ -45,6 +45,7 @@ class ParticipantCancellationTest extends TestCase
 
     private function person(string $role, array $permissions, string $name): User
     {
+        $permissions = static::onEveryType($permissions);
         foreach ($permissions as $permission) {
             Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'web']);
         }

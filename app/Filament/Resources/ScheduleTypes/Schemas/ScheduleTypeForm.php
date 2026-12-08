@@ -4,7 +4,11 @@ namespace App\Filament\Resources\ScheduleTypes\Schemas;
 
 use App\Models\ScheduleType;
 use App\Models\ScheduleTypeSlot;
+use App\Services\ScheduleTypeManagers;
+use App\Services\ScheduleTypeScope;
 use App\Services\SlotDefinitions;
+use Filament\Facades\Filament;
+use Filament\Forms\Components\Select;
 use Carbon\Carbon;
 use Coolsam\Flatpickr\Forms\Components\Flatpickr;
 use Filament\Actions\Action;
@@ -182,7 +186,89 @@ class ScheduleTypeForm
                             ->mutateRelationshipDataBeforeSaveUsing(fn(array $data) => self::fromForm($data)),
                     ])
                     ->columnSpanFull(),
+                self::managersSection(),
             ]);
+    }
+
+    /**
+     * Who manages the type (ScheduleTypeManagers): they approve, edit and are told about its
+     * schedules. Changed by its managers with `update_schedule_type` or `manage_all_schedule_type`;
+     * whoever creates it starts on the list, and stays unless removed by `manage_all_schedule_type`.
+     */
+    private static function managersSection(): Section
+    {
+        return Section::make(__('Managers'))
+            ->description(__('They approve, edit and are told about the schedules of this type. Only people who can approve schedules and create schedule types can be added.'))
+            ->visible(fn(?ScheduleType $record) => self::canEditManagers($record))
+            ->schema([
+                Select::make('managers')
+                    ->label(__('Managers'))
+                    ->hiddenLabel()
+                    ->multiple()
+                    ->searchable()
+                    ->preload()
+                    ->options(fn(?ScheduleType $record) => self::managerOptions($record))
+                    // a new type: whoever creates it (ScheduleType::created adds them anyway)
+                    ->default(fn() => [Filament::auth()->id()])
+                    ->afterStateHydrated(function (Select $component, ?ScheduleType $record) {
+                        if ($record?->exists) {
+                            $component->state(array_map('strval', ScheduleTypeScope::managerIds($record->id)));
+                        }
+                    })
+                    ->rule(fn(?ScheduleType $record) => function (string $attribute, mixed $value, \Closure $fail) use ($record) {
+                        $creator = (int) ($record?->created_by ?? Filament::auth()->id());
+                        $kept = in_array($creator, array_map('intval', (array) $value), true);
+
+                        if ($creator && ! $kept && ! ScheduleTypeScope::bypasses(Filament::auth()->user())) {
+                            $fail(__('The creator of a schedule type can only be removed by an administrator.'));
+                        }
+                    })
+                    ->dehydrated(false)
+                    ->saveRelationshipsUsing(function (ScheduleType $record, mixed $state) {
+                        ScheduleTypeManagers::sync(Filament::auth()->user(), $record, (array) $state);
+                    }),
+            ])
+            ->collapsible()
+            ->columnSpanFull();
+    }
+
+    private static function canEditManagers(?ScheduleType $record): bool
+    {
+        $user = Filament::auth()->user();
+
+        // a new type: its creator will manage it
+        return $record?->exists
+            ? ScheduleTypeManagers::canEdit($user, $record)
+            : (bool) $user?->can('update_schedule_type');
+    }
+
+    /**
+     * Who can be picked, plus whoever is on the list already (also when they no longer qualify,
+     * marked), the creator marked too.
+     *
+     * @return array<string, string>
+     */
+    private static function managerOptions(?ScheduleType $record): array
+    {
+        $current = $record?->exists ? $record->managers()->get() : collect([Filament::auth()->user()])->filter();
+        $creator = (int) ($record?->created_by ?? Filament::auth()->id());
+
+        return ScheduleTypeManagers::candidates()->get()
+            ->merge($current)
+            ->unique('id')
+            ->sortBy('name')
+            ->mapWithKeys(function (\App\Models\User $user) use ($creator) {
+                $label = $user->name;
+                if ($user->id === $creator) {
+                    $label .= ' (' . __('creator') . ')';
+                }
+                if (! ScheduleTypeManagers::decides($user)) {
+                    $label .= ' (' . __('cannot approve') . ')';
+                }
+
+                return [(string) $user->id => $label];
+            })
+            ->all();
     }
 
     private static function isTaken(mixed $record): bool

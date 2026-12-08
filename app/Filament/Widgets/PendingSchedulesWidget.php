@@ -38,7 +38,8 @@ class PendingSchedulesWidget extends TableWidget
     {
         $user = Filament::auth()->user();
 
-        return (bool) ($user?->can('approve_schedule') || $user?->can('update_status_schedule'));
+        // on at least one type; the list shows only the types they manage (ScheduleTypeScope)
+        return $user !== null && \App\Services\ScheduleAccess::canApprove($user);
     }
 
     /**
@@ -135,7 +136,7 @@ class PendingSchedulesWidget extends TableWidget
 
         return $table
             ->heading(__('Schedules awaiting approval'))
-            ->query(fn(): Builder => Schedule::query()
+            ->query(fn(): Builder => \App\Services\ScheduleTypeScope::scope(Schedule::query(), Filament::auth()->user())
                 ->with(['user', 'schedule_type', 'schedule_users.user'])
                 ->where('status', ScheduleStatus::Pending)
                 ->orderBy('start')
@@ -143,7 +144,7 @@ class PendingSchedulesWidget extends TableWidget
             ->defaultSort('start')
             ->headerActions($compact ? [
                 Action::make('all')
-                    ->label(fn() => __('See all (:count)', ['count' => Schedule::where('status', ScheduleStatus::Pending)->count()]))
+                    ->label(fn() => __('See all (:count)', ['count' => \App\Services\ScheduleTypeScope::scope(Schedule::query(), Filament::auth()->user())->where('status', ScheduleStatus::Pending)->count()]))
                     ->link()
                     ->url(\App\Filament\Pages\Approvals::getUrl()),
             ] : [])

@@ -66,7 +66,10 @@ class DashboardCounters extends StatsOverviewWidget
         }
 
         if (ScheduleAccess::canApprove($user)) {
-            $pendingSchedules = Schedule::query()->where('status', ScheduleStatus::Pending)->count();
+            // of the types they manage (ScheduleTypeScope)
+            $pendingSchedules = \App\Services\ScheduleTypeScope::scope(Schedule::query(), $user)
+                ->where('status', ScheduleStatus::Pending)
+                ->count();
             $stats[] = Stat::make(__('Pending Schedules'), (string) $pendingSchedules)
                 ->description($pendingSchedules ? __('Open the approvals') : __('Nothing to decide'))
                 ->descriptionIcon(Heroicon::ArrowRight)

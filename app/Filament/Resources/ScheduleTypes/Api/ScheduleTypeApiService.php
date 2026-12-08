@@ -16,7 +16,11 @@ class ScheduleTypeApiService extends ApiService
             Handlers\UpdateHandler::class,
             Handlers\DeleteHandler::class,
             Handlers\PaginationHandler::class,
-            Handlers\DetailHandler::class
+            Handlers\DetailHandler::class,
+            // who manages the type (ScheduleTypeManagers)
+            Handlers\ManagersHandler::class,
+            Handlers\AddManagerHandler::class,
+            Handlers\RemoveManagerHandler::class,
         ];
 
     }

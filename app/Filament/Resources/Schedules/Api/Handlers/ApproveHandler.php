@@ -33,7 +33,8 @@ class ApproveHandler extends ApprovedHandler
      *
      * Needs only `approve_schedule`: the caller can approve a pending schedule (and its pending
      * participants) without being allowed to edit it. Anyone with `update_status_schedule` may also
-     * do it on a schedule that is no longer pending.
+     * do it on a schedule that is no longer pending. Only on the types the caller manages, unless
+     * they have `manage_all_schedule_type`.
      *
      * @param Request $request
      * @return \Illuminate\Http\JsonResponse
@@ -51,7 +52,15 @@ class ApproveHandler extends ApprovedHandler
 
         $actor = $request->user();
 
-        if ($schedule->status !== ScheduleStatus::Pending && ! ScheduleAccess::canSetAnyStatus($actor)) {
+        // only on the types they manage (ScheduleTypeScope)
+        if (! ScheduleAccess::canApprove($actor, $schedule)) {
+            return response()->json([
+                'message' => __('You can only decide on schedules of the types you manage.'),
+                'code' => 'not_managed',
+            ], 403);
+        }
+
+        if ($schedule->status !== ScheduleStatus::Pending && ! ScheduleAccess::canSetAnyStatus($actor, $schedule)) {
             return response()->json([
                 'message' => __('Only pending schedules can be approved or rejected.'),
                 'code' => 'not_pending',

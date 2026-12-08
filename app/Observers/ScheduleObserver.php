@@ -169,15 +169,12 @@ class ScheduleObserver
         }
     }
 
-    /**
-     * Everyone who may decide on schedules (approve_schedule or update_status_schedule, through a
-     * role or directly), active and approved, except the person who made the request.
-     */
+    /** The schedule's approvers (approvers()), except the person who made the request. */
     private function notifyApprovers(Schedule $schedule): void
     {
         $schedule->loadMissing(['user', 'schedule_type']);
 
-        static::tellApprovers(new SchedulePendingApproval($schedule));
+        static::tellApprovers($schedule, new SchedulePendingApproval($schedule));
     }
 
     /** The owner is told they were marked as not shown, and so are the approvers. */
@@ -202,32 +199,47 @@ class ScheduleObserver
     }
 
     /**
-     * Everyone who may decide on schedules (approve_schedule or update_status_schedule), active and
-     * approved, except the signed-in person.
+     * Who decides on this schedule, so nobody hears about types that are not theirs:
+     * the managers of its type who may decide on schedules (approve_schedule or
+     * update_status_schedule). A type nobody manages that way (or no type): the people who act
+     * on every type (`manage_all_schedule_type` or the super admin) and may decide.
+     * Only active, approved accounts, never the signed-in person.
      *
      * @return \Illuminate\Support\Collection<int, User>
      */
-    public static function approvers(): \Illuminate\Support\Collection
+    public static function approvers(Schedule $schedule): \Illuminate\Support\Collection
     {
-        $permissions = Permission::whereIn('name', ['approve_schedule', 'update_status_schedule'])->pluck('name')->all();
+        $permissions = Permission::whereIn('name', \App\Services\ScheduleTypeScope::APPROVAL_PERMISSIONS)->pluck('name')->all();
 
         if ($permissions === []) {
             return collect();
         }
 
-        return User::permission($permissions)
+        $deciders = User::permission($permissions)
             ->where('status', true)
             ->whereNotNull('approved_at')
-            ->where('id', '!=', auth()->id() ?? 0)
             ->get()
-            ->unique('id')
+            ->unique('id');
+
+        $managerIds = $schedule->schedule_type_id
+            ? \App\Services\ScheduleTypeScope::managerIds((int) $schedule->schedule_type_id)
+            : [];
+        $managers = $deciders->filter(fn(User $user) => in_array($user->id, $managerIds, true));
+
+        // decided before leaving out the signed-in person: a manager acting is not a type without managers
+        $approvers = $managers->isNotEmpty()
+            ? $managers
+            : $deciders->filter(fn(User $user) => \App\Services\ScheduleTypeScope::bypasses($user));
+
+        return $approvers
+            ->reject(fn(User $user) => $user->id === auth()->id())
             ->values();
     }
 
-    /** Sends a notification to every approver (see notifyApprovers). */
-    public static function tellApprovers(\App\Notifications\AppNotification $notification): void
+    /** Sends a notification to the schedule's approvers (see approvers). */
+    public static function tellApprovers(Schedule $schedule, \App\Notifications\AppNotification $notification): void
     {
-        static::approvers()
+        static::approvers($schedule)
             ->each(function (User $approver) use ($notification) {
                 try {
                     $approver->notify($notification);

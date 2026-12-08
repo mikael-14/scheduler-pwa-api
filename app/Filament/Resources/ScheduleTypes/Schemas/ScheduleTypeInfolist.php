@@ -83,6 +83,21 @@ class ScheduleTypeInfolist
                     ])
                     ->collapsible()
                     ->columnSpanFull(),
+                // who manages it (ScheduleTypeScope): the creator first
+                Section::make(__('Managers'))
+                    ->schema([
+                        TextEntry::make('manager_list')
+                            ->hiddenLabel()
+                            ->state(fn($record) => \App\Services\ScheduleTypeManagers::of($record)
+                                ->map(fn($user) => $user->name
+                                    . ($user->id === (int) $record->created_by ? ' (' . __('creator') . ')' : '')
+                                    . (\App\Services\ScheduleTypeManagers::decides($user) ? '' : ' (' . __('cannot approve') . ')'))
+                                ->all())
+                            ->badge()
+                            ->placeholder(__('Nobody manages this type: administrators decide on its schedules.')),
+                    ])
+                    ->collapsible()
+                    ->columnSpanFull(),
             ]);
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Schedule;
+use App\Services\ScheduleTypeScope;
 use Carbon\CarbonInterface;
 use Filament\Notifications\Notification;
 use Filament\Support\Exceptions\Halt;
@@ -67,7 +68,7 @@ class ScheduleRulesValidator
         // Past schedules need the dedicated permission
         $actor = auth()->user();
         $startChanged = ! $schedule->exists || $schedule->isDirty('start');
-        if ($actor && $startChanged && $start->lt(now($tz)->startOfDay()) && ! $actor->can('update_past_schedule')) {
+        if ($actor && $startChanged && $start->lt(now($tz)->startOfDay()) && ! ScheduleTypeScope::can($actor, 'update_past_schedule', $schedule)) {
             $errors['start'][] = __('You cannot schedule or move a schedule to a past date.');
         }
 

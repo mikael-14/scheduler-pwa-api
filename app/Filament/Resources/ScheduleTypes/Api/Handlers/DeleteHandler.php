@@ -37,6 +37,11 @@ class DeleteHandler extends \App\Http\Handlers\ApprovedHandler
 
         if (!$model) return static::sendNotFoundResponse();
 
+        // only the types they manage (or `manage_all_schedule_type`): ScheduleTypeScope
+        if (! \App\Services\ScheduleTypeScope::can($request->user(), 'delete_schedule_type', $model->id)) {
+            return response()->json(['message' => __('You can only delete the schedule types you manage.')], 403);
+        }
+
         if (! $model->canBeDeleted()) {
             return response()->json([
                 'message' => __('This record has related schedules and cannot be deleted.'),

@@ -20,6 +20,7 @@ class ScheduleApiHardeningTest extends TestCase
 
     private function role(string $name, array $permissions): Role
     {
+        $permissions = static::onEveryType($permissions);
         $role = Role::firstOrCreate(['name' => $name, 'guard_name' => 'web']);
         foreach ($permissions as $permission) {
             Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'web']);

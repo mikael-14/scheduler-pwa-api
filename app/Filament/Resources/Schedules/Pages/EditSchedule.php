@@ -20,7 +20,7 @@ class EditSchedule extends EditRecord
     /** The page sends the record's columns to the browser: the internal note only to staff. */
     protected function mutateFormDataBeforeFill(array $data): array
     {
-        if (! ScheduleAccess::seesInternalNote(Filament::auth()->user())) {
+        if (! ScheduleAccess::seesInternalNote(Filament::auth()->user(), $this->getRecord())) {
             unset($data['internal_note']);
         }
 

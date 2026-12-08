@@ -295,8 +295,10 @@ don't open (`ScheduleAdminAccessTest`).
 | Permission | Allows |
 |---|---|
 | `view_any_schedule_type` / `view_schedule_type` | the types list / a type's page (its calendar; its History tab also needs `view_any_audit`) |
-| `create_schedule_type`, `update_schedule_type` | create / edit types (the "primary" type is set in the database only, never in the form or the API) |
-| `delete_schedule_type` | delete types, one or in bulk: never a type that still has schedules (the others selected are deleted) |
+| `create_schedule_type` | create types; whoever creates one becomes its creator and first manager (see "Schedule type managers") |
+| `update_schedule_type` | edit the types you manage, and change their managers (the "primary" type is set in the database only, never in the form or the API) |
+| `delete_schedule_type` | delete the types you manage, one or in bulk: never a type that still has schedules (the others selected are deleted) |
+| `manage_all_schedule_type` | every type counts as managed by you: approve, edit and change the managers of all of them, remove a type's creator from its managers, and be told about the schedules of types nobody manages |
 | `view_any_user` / `view_owned_user` | the users list / the list with only your own row (anyone else's page: 404) |
 | `update_any_user` / `update_owned_user` | edit others (see **never above yourself** below) / only yourself: name, email, avatar, language, notifications. The password only by its owner |
 | `create_user`, `delete_user`, `restore_user`, `restore_any_user` | create, delete (never yourself, nor someone with schedules; in bulk each person is checked as if alone), bring back users |
@@ -338,7 +340,31 @@ Volunteers and Externos don't need any user permission: the panel's **Profile** 
 menu) changes their language and notifications, and the PWA's profile also their password.
 
 A schedule's internal note is only seen by staff (`approve_schedule`, `update_status_schedule`
-or `update_any_schedule`), in the panel, the API and the PWA.
+or `update_any_schedule`) of its type (see below), in the panel, the API and the PWA.
+
+#### Schedule type managers
+
+Each type has a list of **managers** (`schedule_type_managers`, `App\Services\ScheduleTypeScope`).
+The role says *what* someone may do; the list says *where*. These permissions only hold on the
+types you manage:
+
+`approve_schedule`, `update_status_schedule`, `create_any_schedule`, `update_any_schedule`,
+`delete_any_schedule`, `update_past_schedule`, `view_inactive_schedule`, `update_schedule_type`,
+`delete_schedule_type` (and so the internal note).
+
+- `manage_all_schedule_type` (and the super admin) skips the list: every type, also schedules
+  without a type.
+- Whoever creates a type is its **creator** and first manager. Its managers with
+  `update_schedule_type` add and remove managers (panel: the type's form; PWA: the type's edit
+  screen); the creator is only removed by `manage_all_schedule_type`.
+- Only active, approved people with `create_schedule_type` and `approve_schedule` or
+  `update_status_schedule` can be added. Someone who later loses those stays on the list, marked
+  "cannot approve", and neither decides nor is told.
+- Moving someone else's schedule to another type needs `update_any_schedule` on both types.
+- Seeing every type, booking for yourself, joining and leaving are not limited.
+- Approvals (menu badge, page, dashboard counter, the PWA's list) only show the types you manage.
+- Existing types start with nobody on the list: until someone is added, `manage_all_schedule_type`
+  decides on them. Give `manage_all_schedule_type` to the administrators' role after updating.
 
 #### Notifications
 
@@ -349,7 +375,7 @@ announcements with "email everyone").
 | Who is told | What | Decided by |
 |---|---|---|
 | the owner and participants | approved, rejected, cancelled, changed, booked for you, added / removed, marked "não compareceu" | being on the schedule |
-| approvers | a schedule waiting for approval, someone joined / left, someone marked "não compareceu" | `approve_schedule` or `update_status_schedule` |
+| approvers | a schedule waiting for approval, someone joined / left, someone marked "não compareceu" | `approve_schedule` or `update_status_schedule`, and a manager of the schedule's type. A type nobody (who may approve) manages: the people with `manage_all_schedule_type` |
 | who turned on "all notifications" | what happens on the agenda | `view_any_schedule` (approvers are not told twice) |
 | coverage alerts ("nobody yet for …") | a day nobody is approved for | `create_schedule` (they are asked to book), plus the rule's roles in `config/coverage.php` |
 | announcements | a message from an admin to everyone, some roles or some people | sent by `send_notification_log` |
@@ -467,7 +493,8 @@ depends on how much you trust that person.
 | `view_inactive_schedule` | ✓ | ✓ | ✓ | | | |
 | `create_any_schedule`, `update_any_schedule`, `delete_any_schedule`, `update_past_schedule` | ✓ | ✓ | optional | | | |
 | `restore_schedule`, `restore_any_schedule`, `force_delete_schedule`, `force_delete_any_schedule` | ✓ | optional | | | | |
-| schedule types (all five) | ✓ | ✓ | | | | |
+| schedule types (`view_any`, `view`, `create`, `update`, `delete`) | ✓ | ✓ | optional (their own types) | | | |
+| `manage_all_schedule_type` | ✓ | ✓ | | | | |
 | `view_any_user`, `create_user`, `update_any_user`, `approve_user`, `assign_role_user` | ✓ | ✓ | | | | |
 | `delete_user`, `restore_user`, `restore_any_user` | ✓ | ✓ | | | | |
 | `impersonate_user` | ✓ | optional | | | | |

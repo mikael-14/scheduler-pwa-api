@@ -27,6 +27,7 @@ class ScheduleAdminAccessTest extends TestCase
 
     private function userWith(array $permissions): User
     {
+        $permissions = static::onEveryType($permissions);
         $role = Role::create(['name' => 'r' . uniqid(), 'guard_name' => 'web']);
         foreach ($permissions as $permission) {
             $role->givePermissionTo(Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'web']));

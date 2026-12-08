@@ -41,6 +41,7 @@ class NotificationDeliveryLogTest extends TestCase
 
     private function withPermissions(array $permissions, array $attributes = []): User
     {
+        $permissions = static::onEveryType($permissions);
         $user = $this->user($attributes);
         $role = Role::firstOrCreate(['name' => 'role-' . implode('-', $permissions), 'guard_name' => 'web']);
         foreach ($permissions as $name) {

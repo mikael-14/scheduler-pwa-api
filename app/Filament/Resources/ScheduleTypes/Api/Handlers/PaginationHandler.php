@@ -23,7 +23,7 @@ class PaginationHandler extends \App\Http\Handlers\ApprovedHandler
     public function handler()
     {
         // each type's active schedules (whether it can be deleted), in one query; by name unless sorted
-        $query = static::getEloquentQuery()->withCount('schedules');
+        $query = static::getEloquentQuery()->withCount('schedules')->with('managers');
         if (! request()->query('sort')) {
             $query->orderBy('name');
         }

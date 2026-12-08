@@ -4,6 +4,9 @@ namespace App\Filament\Resources\ScheduleTypes\Api\Transformers;
 use Illuminate\Http\Resources\Json\JsonResource;
 use App\Models\ScheduleType;
 use App\Models\ScheduleTypeSlot;
+use App\Models\User;
+use App\Services\ScheduleTypeManagers;
+use App\Services\ScheduleTypeScope;
 use App\Services\SlotDefinitions;
 
 /**
@@ -58,12 +61,38 @@ class ScheduleTypeTransformer extends JsonResource
             ])->values()),
             // active schedules (deleted ones don't count, see ScheduleType::canBeDeleted)
             'schedules_count' => (int) $schedules,
+            // who manages it (ScheduleTypeScope): the creator first. `decides` false: on the list,
+            // but without a permission to approve, so they neither decide nor are told
+            'created_by' => $type->created_by,
+            'managers' => $type->managers
+                ->sortBy(fn(User $manager) => [$manager->id === (int) $type->created_by ? 0 : 1, $manager->name])
+                ->map(fn(User $manager) => self::person($manager) + [
+                    'is_creator' => $manager->id === (int) $type->created_by,
+                    'decides' => ScheduleTypeManagers::decides($manager),
+                    'can_remove' => $user !== null && ScheduleTypeManagers::canRemove($user, $type, $manager->id),
+                ])
+                ->values(),
+            // the signed-in user manages it (or every type)
+            'managed' => $user !== null && ScheduleTypeScope::manages($user, $type->id),
             'can' => [
-                'update' => (bool) $user?->can('update_schedule_type'),
-                'delete' => (bool) $user?->can('delete_schedule_type') && $schedules === 0,
+                'update' => $user !== null && ScheduleTypeScope::can($user, 'update_schedule_type', $type->id),
+                'delete' => $user !== null && ScheduleTypeScope::can($user, 'delete_schedule_type', $type->id) && $schedules === 0,
+                'manage_managers' => $user !== null && ScheduleTypeManagers::canEdit($user, $type),
             ],
             'created_at' => $type->created_at?->toIso8601String(),
             'updated_at' => $type->updated_at?->toIso8601String(),
+        ];
+    }
+
+    /** Id, name and photo (as a full URL; null = the app shows initials). */
+    public static function person(User $user): array
+    {
+        $avatar = $user->getFilamentAvatarUrl();
+
+        return [
+            'id' => $user->id,
+            'name' => $user->name,
+            'avatar_url' => $avatar ? asset($avatar) : null,
         ];
     }
 

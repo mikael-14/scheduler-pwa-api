@@ -51,7 +51,8 @@ class NotShownRecorded extends AppNotification
     }
 
     /**
-     * The approvers (except whoever marked it, and the person marked) are told.
+     * The schedule's approvers (ScheduleObserver::approvers: the managers of its type), except
+     * whoever marked it, and the person marked, are told.
      */
     public static function tellApprovers(Schedule $schedule, ?User $person): void
     {
@@ -59,7 +60,7 @@ class NotShownRecorded extends AppNotification
             return;
         }
 
-        \App\Observers\ScheduleObserver::approvers()
+        \App\Observers\ScheduleObserver::approvers($schedule)
             ->reject(fn(User $approver) => $approver->id === $person->id)
             ->each(function (User $approver) use ($schedule, $person) {
                 try {

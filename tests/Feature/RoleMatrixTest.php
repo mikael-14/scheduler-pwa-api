@@ -94,7 +94,7 @@ class RoleMatrixTest extends TestCase
         $roles = [];
         foreach ($this->matrix() as $name => $permissions) {
             $roles[$name] = Role::create(['name' => $name, 'guard_name' => 'web']);
-            foreach ($permissions as $permission) {
+            foreach (static::onEveryType($permissions) as $permission) {
                 $roles[$name]->givePermissionTo(Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'web']));
             }
         }

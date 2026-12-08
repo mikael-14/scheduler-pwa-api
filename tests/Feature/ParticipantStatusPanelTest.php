@@ -25,7 +25,7 @@ class ParticipantStatusPanelTest extends TestCase
     {
         Filament::setCurrentPanel('admin');
 
-        $permissions = ['view_any_schedule', 'view_schedule', 'update_schedule', 'update_any_schedule', 'approve_schedule', 'independent_schedule'];
+        $permissions = static::onEveryType(['view_any_schedule', 'view_schedule', 'update_schedule', 'update_any_schedule', 'approve_schedule', 'independent_schedule']);
         $role = Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'web']);
         foreach ($permissions as $name) {
             $role->givePermissionTo(Permission::firstOrCreate(['name' => $name, 'guard_name' => 'web']));

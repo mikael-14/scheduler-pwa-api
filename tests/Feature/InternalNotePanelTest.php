@@ -27,6 +27,7 @@ class InternalNotePanelTest extends TestCase
 
     private function userWith(string $role, array $permissions): User
     {
+        $permissions = static::onEveryType($permissions);
         $user = User::factory()->create(['approved_at' => now(), 'status' => true]);
         $role = Role::firstOrCreate(['name' => $role, 'guard_name' => 'web']);
         foreach ($permissions as $name) {

@@ -28,6 +28,7 @@ class ScheduleApiForAppsTest extends TestCase
 
     private function user(array $permissions, array $attributes = []): User
     {
+        $permissions = static::onEveryType($permissions);
         static $n = 0;
         $user = User::factory()->create(array_merge(['approved_at' => now(), 'status' => true], $attributes));
         $role = Role::create(['name' => 'role-' . ++$n, 'guard_name' => 'web']);

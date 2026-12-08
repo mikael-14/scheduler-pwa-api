@@ -76,7 +76,7 @@ class ScheduleInfolist
                             ->placeholder('-'),
                         TextEntry::make('internal_note')
                             ->label(__('Internal Note'))
-                            ->visible(fn() => \App\Services\ScheduleAccess::seesInternalNote(\Filament\Facades\Filament::auth()->user()))
+                            ->visible(fn($record) => \App\Services\ScheduleAccess::seesInternalNote(\Filament\Facades\Filament::auth()->user(), $record))
                             ->placeholder('-'),
                         TextEntry::make('created_at')
                             ->label(__('Created At'))
