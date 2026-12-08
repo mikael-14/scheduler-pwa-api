@@ -107,6 +107,8 @@ class AuthController extends Controller
             'email' => $data['email'],
             'password' => Hash::make($data['password']),
             'locale' => $data['locale'] ?? app()->getLocale(),
+            // signed up in the PWA: the app only, until an admin opens the panel to them
+            'panel_access' => false,
         ]);
 
         event(new Login('sanctum', $user, false));

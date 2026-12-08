@@ -86,6 +86,12 @@ class CreateUser extends CreateRecord
                                     ->inline(false)
                                     ->helperText(__('User has a building key'))
                                     ->default(0),
+                                // off: PWA only (User::canAccessPanel)
+                                Toggle::make('panel_access')
+                                    ->label(__('Admin panel'))
+                                    ->inline(false)
+                                    ->helperText(__('Admin panel access'))
+                                    ->default(1),
                             ]),
                         // one column per channel: their own schedules, then everyone's
                         Fieldset::make(__('Notifications'))

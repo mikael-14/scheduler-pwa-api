@@ -9,7 +9,8 @@ use Filament\Notifications\Notification;
 /**
  * Filament's panel authentication, plus: a user deactivated while signed in is signed out and
  * sent to the login page with the reason, instead of being left on a bare 403 page (what
- * canAccessPanel() alone does) with no way to sign out.
+ * canAccessPanel() alone does) with no way to sign out. The same for an account without panel
+ * access (users.panel_access off: PWA only), e.g. after a Google / Facebook sign-in on the panel.
  */
 class AuthenticatePanel extends Authenticate
 {
@@ -24,6 +25,20 @@ class AuthenticatePanel extends Authenticate
 
             Notification::make()
                 ->title(__('Your account is inactive.'))
+                ->danger()
+                ->persistent()
+                ->send();
+
+            $this->unauthenticated($request, $guards);
+        }
+
+        if ($user && ! $user->panel_access) {
+            Filament::auth()->logout();
+            $request->session()->invalidate();
+            $request->session()->regenerateToken();
+
+            Notification::make()
+                ->title(__('Your account does not have access to the admin panel. Use the app instead.'))
                 ->danger()
                 ->persistent()
                 ->send();

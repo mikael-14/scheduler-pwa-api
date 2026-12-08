@@ -165,13 +165,20 @@ class EditUser extends EditRecord
                                         Toggle::make('status')
                                             ->label(__('Active'))
                                             ->inline(false)
-                                            ->helperText(__('Admin panel access'))
+                                            ->helperText(__('Access'))
                                             ->disabled(fn($record) => ! self::managesAccount($record))
                                             ->dehydrated(fn($record) => self::managesAccount($record)),
                                         Toggle::make('building_key')
                                             ->label(__('Building Key'))
                                             ->inline(false)
                                             ->helperText(__('User has a building key'))
+                                            ->disabled(fn($record) => ! self::managesAccount($record))
+                                            ->dehydrated(fn($record) => self::managesAccount($record)),
+                                        // off: PWA only (User::canAccessPanel); never on one's own account
+                                        Toggle::make('panel_access')
+                                            ->label(__('Admin panel'))
+                                            ->inline(false)
+                                            ->helperText(__('Admin panel access'))
                                             ->disabled(fn($record) => ! self::managesAccount($record))
                                             ->dehydrated(fn($record) => self::managesAccount($record)),
                                     ]),

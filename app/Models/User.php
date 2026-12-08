@@ -44,6 +44,8 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, Auditable
         'approved_at',
         'avatar_url',
         'building_key',
+        // admin panel allowed; off = PWA only (canAccessPanel)
+        'panel_access',
         'push_notification',
         'email_notification',
         // "all notifications": other people's schedules too (ScheduleActivity)
@@ -86,6 +88,7 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, Auditable
         'all_email_notification' => true,
         'email_digest' => 'twice', // DigestFrequency::DEFAULT
         'push_reminders' => true,
+        'panel_access' => true,
     ];
 
     /**
@@ -113,6 +116,7 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, Auditable
             'approved_at' => 'datetime',
             'password' => 'hashed',
             'building_key' => 'boolean',
+            'panel_access' => 'boolean',
             'status' => 'boolean',
             'push_notification' => 'boolean',
             'email_notification' => 'boolean',
@@ -157,7 +161,8 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, Auditable
         // Pending users will be redirected via middleware
         // add this method to acept only verified email addresses
         # $this->hasVerifiedEmail(); 
-        return (bool) $this->status;
+        // panel_access off: the account only uses the PWA (the API does not look at it)
+        return (bool) $this->status && (bool) $this->panel_access;
     }
     // https://github.com/xlite-dev/filament-impersonate
     /**
@@ -368,6 +373,8 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, Auditable
                 'locale' => app()->getLocale(),
                 'status' => 1, // Ensure default status allows API access depending on your application rules
                 'password' => null,
+                // only the PWA's social sign-in comes here: the app only, until an admin opens the panel
+                'panel_access' => false,
             ]);
 
             // the provider vouches for the email: nothing to verify (rarely, Google does not)
@@ -401,6 +408,7 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, Auditable
             AuditTags::changed($this, 'name', 'email', 'locale', 'avatar_url') ? 'profile' : null,
             AuditTags::changed($this, 'password') ? 'password' : null,
             AuditTags::changed($this, 'building_key') ? 'building-key' : null,
+            AuditTags::changed($this, 'panel_access') ? 'panel-access' : null,
             AuditTags::changed($this, 'push_notification', 'email_notification', 'all_push_notification', 'all_email_notification', 'email_digest', 'push_reminders') ? 'notifications' : null,
             auth()->id() !== null && auth()->id() === $this->getKey() ? 'self' : null,
         ]);

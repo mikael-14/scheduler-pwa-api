@@ -53,6 +53,12 @@ class UsersTable
                     ->sortable()
                     ->boolean()
                     ->toggleable(isToggledHiddenByDefault: false),
+                // off: the PWA only (User::canAccessPanel)
+                IconColumn::make('panel_access')
+                    ->label(__('Admin panel'))
+                    ->sortable()
+                    ->boolean()
+                    ->toggleable(isToggledHiddenByDefault: false),
                 TextColumn::make('approved_at')
                     ->label(__('Approved At'))
                     ->dateTime(config('app.date_time_format'))
@@ -97,6 +103,10 @@ class UsersTable
                         true: fn($query) => $query->whereNotNull('approved_at'),
                         false: fn($query) => $query->whereNull('approved_at'),
                     ),
+                TernaryFilter::make('panel_access')
+                    ->label(__('Admin panel'))
+                    ->trueLabel(__('Admin panel'))
+                    ->falseLabel(__('App only')),
                 TrashedFilter::make(),
             ])
             ->recordActions([

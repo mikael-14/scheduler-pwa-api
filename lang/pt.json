@@ -272,6 +272,8 @@
     "You cannot schedule or move a schedule to a past date.": "Não pode criar nem mover um agendamento para uma data passada.",
     "Your account is awaiting approval.": "A sua conta está a aguardar aprovação.",
     "Your account is inactive.": "A sua conta está inativa.",
+    "App only": "Só a aplicação",
+    "Your account does not have access to the admin panel. Use the app instead.": "A sua conta não tem acesso ao painel de administração. Utilize a aplicação.",
     "Account Pending Approval": "Conta a aguardar aprovação",
     "Your account has been successfully created and is now awaiting approval from an administrator.": "A sua conta foi criada com sucesso e aguarda aprovação de um administrador.",
     "You will be notified once your account has been reviewed and approved.": "Será notificado quando a sua conta for revista e aprovada.",
