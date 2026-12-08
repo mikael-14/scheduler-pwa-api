@@ -8,6 +8,7 @@ use App\Notifications\MarkedNotShown;
 use App\Notifications\NotShownRecorded;
 use App\Models\User;
 use App\Notifications\AppNotification;
+use App\Notifications\AttendanceCancelledNotApproved;
 use App\Notifications\ScheduleParticipantAdded;
 use App\Notifications\ScheduleJoinedOrLeft;
 use App\Notifications\ScheduleParticipantRemoved;
@@ -61,7 +62,12 @@ class ScheduleUserObserver
             return;
         }
 
-        $this->tell($participant, fn($schedule) => new ScheduleParticipantRemoved($schedule));
+        if ($participant->cancel_reason === ScheduleUser::CANCELLED_NOT_APPROVED) {
+            // the system did it (ScheduleParticipation::dropApprovedOnly): told whoever triggered it
+            $this->tell($participant, fn($schedule) => new AttendanceCancelledNotApproved($schedule), always: true);
+        } else {
+            $this->tell($participant, fn($schedule) => new ScheduleParticipantRemoved($schedule));
+        }
         $this->tellAround($participant, joined: false);
         $this->tellEveryone($participant, joined: false);
     }
@@ -121,12 +127,15 @@ class ScheduleUserObserver
         ScheduleActivityFeed::instance()->participants($schedule, $user, $joined);
     }
 
-    /** @param callable(\App\Models\Schedule): AppNotification $notification */
-    private function tell(ScheduleUser $participant, callable $notification): void
+    /**
+     * @param callable(\App\Models\Schedule): AppNotification $notification
+     * @param bool $always also when nobody is signed in or the signed-in person did it (a system action)
+     */
+    private function tell(ScheduleUser $participant, callable $notification, bool $always = false): void
     {
         $user = $participant->user;
 
-        if (! static::shouldTell($user)) {
+        if ($always ? ! ($user && $user->status && $user->approved_at) : ! static::shouldTell($user)) {
             return;
         }
 

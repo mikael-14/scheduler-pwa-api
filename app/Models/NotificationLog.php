@@ -52,6 +52,8 @@ class NotificationLog extends DatabaseNotification
             \App\Notifications\ScheduleUpdated::class => __('Schedule changed'),
             \App\Notifications\CoverageAlert::class => __('Coverage alert'),
             \App\Notifications\ScheduleBackToPending::class => __('Back to pending'),
+            \App\Notifications\AttendanceCancelledNotApproved::class => __('Taken off a schedule no longer approved'),
+            \App\Notifications\ScheduleApprovedAgain::class => __('Approved again, can join'),
             \App\Notifications\ParticipationRequested::class => __('Request to join'),
             \App\Notifications\ParticipationDecided::class => __('Participation decided'),
             \App\Notifications\ScheduleJoinedOrLeft::class => __('Joined or left a schedule'),

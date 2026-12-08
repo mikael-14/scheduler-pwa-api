@@ -4,7 +4,6 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>{{ config('app.name') }}</title>
-    <link rel="icon" type="image/png" sizes="32x32" href="{{ asset('img/icons/favicon-32x32.png') }}">
     @include('partials.admin-pwa-head')
     <style>
         :root { --accent: #c026d3; --accent-dark: #a21caf; --ink: #0f172a; --muted: #64748b; --line: #e2e8f0; --bg: #f8fafc; }

@@ -11,6 +11,7 @@ use App\Notifications\ScheduleStatusChanged;
 use App\Notifications\ScheduleActivity;
 use App\Notifications\ScheduleUpdated;
 use App\Services\ScheduleActivityFeed;
+use App\Services\ScheduleParticipation;
 use Spatie\Permission\Models\Permission;
 
 /**
@@ -43,6 +44,12 @@ class ScheduleObserver
 
     public function updated(Schedule $schedule): void
     {
+        // primary type, people who only go on approved schedules (e.g. an Externo): taken off one
+        // back to pending, invited to join again once approved. First, so the notices below that
+        // are about who is on it already leave them out.
+        ScheduleParticipation::dropApprovedOnly($schedule);
+        ScheduleParticipation::approvedAgain($schedule);
+
         $this->tellEveryone($schedule);
 
         // handed over to another owner (update_any_schedule)

@@ -64,9 +64,9 @@ class RolesAndPrimaryRuleTest extends TestCase
         return $this->person('voluntario_experiente', [...self::VOLUNTEER, 'independent_schedule'], $name);
     }
 
-    private function externo(): User
+    private function externo(string $name = 'Xavier Externo'): User
     {
-        return $this->person('externo', ['view_any_schedule', 'view_schedule', 'participate_schedule', 'cancel_participation_schedule'], 'Xavier Externo');
+        return $this->person('externo', ['view_any_schedule', 'view_schedule', 'participate_schedule', 'cancel_participation_schedule'], $name);
     }
 
     private function admin(): User
@@ -630,6 +630,171 @@ class RolesAndPrimaryRuleTest extends TestCase
         $this->postJson(self::URL . "/{$approved->id}/participation")->assertStatus(422); // already in
         $this->deleteJson(self::URL . "/{$approved->id}/participation")->assertOk();
         $this->assertSame(0, $approved->schedule_users()->count());
+    }
+
+    public function test_on_the_primary_type_an_externo_only_sees_and_joins_approved_schedules(): void
+    {
+        $abrigo = $this->type();
+        $limpeza = $this->type(primary: false, name: 'Limpeza');
+        $pending = $this->schedule($this->novo(), $abrigo, '10:00', '12:00');
+        $approved = $this->schedule($this->experiente(), $abrigo, '14:00', '16:00', ScheduleStatus::Approved);
+        $otherType = $this->schedule($this->novo('Nina Nova'), $limpeza, '10:00', '12:00');
+        $externo = $this->externo();
+
+        Sanctum::actingAs($externo);
+
+        $listed = collect($this->getJson(self::URL)->assertOk()->json('data'))->pluck('id');
+        $this->assertNotContains($pending->id, $listed);
+        $this->assertContains($approved->id, $listed);
+        $this->assertContains($otherType->id, $listed);
+
+        $this->assertNotSame(200, $this->getJson(self::URL . "/{$pending->id}")->status());
+        $this->assertNotSame(200, $this->postJson(self::URL . "/{$pending->id}/participation")->status());
+        $this->assertSame(0, $pending->schedule_users()->count());
+
+        $this->assertTrue($this->getJson(self::URL . "/{$approved->id}")->json('data.can.join'));
+        $this->postJson(self::URL . "/{$approved->id}/participation")->assertOk();
+        $this->assertSame(ScheduleStatus::Approved, $approved->schedule_users()->where('user_id', $externo->id)->value('status'));
+
+        // other types: pending ones are seen and joined as before
+        $this->postJson(self::URL . "/{$otherType->id}/participation")->assertOk();
+
+        // and anyone who can book still sees and joins pending ones of the primary type
+        Sanctum::actingAs($this->novo('Nuno Segundo'));
+        $this->assertTrue($this->getJson(self::URL . "/{$pending->id}")->assertOk()->json('data.can.join'));
+    }
+
+    public function test_an_externo_is_taken_off_a_primary_schedule_back_to_pending_and_told_when_approved_again(): void
+    {
+        $type = $this->type();
+        $eva = $this->experiente();
+        $novo = $this->novo();
+        $externo = $this->externo();
+        $leftBefore = $this->externo('Xana Externa');
+        $schedule = $this->schedule($novo, $type, '10:00', '12:00', ScheduleStatus::Approved);
+        $schedule->schedule_users()->create(['user_id' => $eva->id, 'status' => ScheduleStatus::Approved]);
+        $schedule->schedule_users()->create(['user_id' => $externo->id, 'status' => ScheduleStatus::Approved]);
+        $schedule->schedule_users()->create(['user_id' => $leftBefore->id, 'status' => ScheduleStatus::Approved]);
+        $schedule->schedule_users()->where('user_id', $leftBefore->id)->first()->delete(); // left on their own
+        $admin = $this->admin();
+        Notification::fake();
+
+        // the only one who may go alone leaves: back to pending, the Externo is taken off
+        Sanctum::actingAs($eva);
+        $this->deleteJson(self::URL . "/{$schedule->id}/participation")->assertOk();
+
+        $this->assertSame(ScheduleStatus::Pending, $schedule->fresh()->status);
+        $taken = $schedule->cancelled_schedule_users()->where('user_id', $externo->id)->first();
+        $this->assertNotNull($taken);
+        $this->assertSame(ScheduleStatus::Cancelled, $taken->status);
+        $this->assertSame(\App\Models\ScheduleUser::CANCELLED_NOT_APPROVED, $taken->cancel_reason);
+        // the Novo stays on it, pending with it
+        $this->assertSame($novo->id, $schedule->fresh()->user_id);
+
+        Notification::assertSentTo($externo, \App\Notifications\AttendanceCancelledNotApproved::class);
+        Notification::assertNotSentTo($externo, \App\Notifications\ScheduleBackToPending::class);
+        Notification::assertNotSentTo($externo, \App\Notifications\ScheduleParticipantRemoved::class);
+        Notification::assertSentTo($novo, \App\Notifications\ScheduleBackToPending::class);
+
+        // they no longer see it
+        Sanctum::actingAs($externo);
+        $this->assertNotSame(200, $this->getJson(self::URL . "/{$schedule->id}")->status());
+
+        // someone who may go alone comes back and it is approved again: told they can join again
+        Sanctum::actingAs($eva);
+        $this->postJson(self::URL . "/{$schedule->id}/participation")->assertOk();
+        $this->actingAs($admin, 'web');
+        $schedule->fresh()->update(['status' => ScheduleStatus::Approved]);
+
+        Notification::assertSentTo($externo, \App\Notifications\ScheduleApprovedAgain::class);
+        Notification::assertNotSentTo($leftBefore, \App\Notifications\ScheduleApprovedAgain::class);
+        $this->assertNull($schedule->cancelled_schedule_users()->where('user_id', $externo->id)->value('cancel_reason'));
+
+        // not put back: they join again themselves
+        $this->assertNull($schedule->schedule_users()->where('user_id', $externo->id)->first());
+        Sanctum::actingAs($externo);
+        $this->postJson(self::URL . "/{$schedule->id}/participation")->assertOk();
+        $this->assertSame(ScheduleStatus::Approved, $schedule->schedule_users()->where('user_id', $externo->id)->value('status'));
+    }
+
+    public function test_an_admin_never_makes_an_externo_the_owner_of_a_primary_schedule(): void
+    {
+        $abrigo = $this->type();
+        $limpeza = $this->type(primary: false, name: 'Limpeza');
+        $admin = $this->admin();
+        $externo = $this->externo();
+        $novo = $this->novo();
+        $day = now()->addDays(3)->format('Y-m-d');
+        $schedule = $this->schedule($admin, $abrigo, '10:00', '12:00', ScheduleStatus::Approved);
+        $other = $this->schedule($admin, $limpeza, '10:00', '12:00', ScheduleStatus::Approved);
+
+        Sanctum::actingAs($admin);
+
+        // handing it over
+        $refused = __(':name only joins approved schedules of this type and cannot be its owner.', ['name' => $externo->name]);
+        $this->patchJson(self::URL . "/{$schedule->id}", ['user_id' => $externo->id])->assertStatus(422)->assertJsonPath('errors.user_id.0', $refused);
+        $this->assertSame($admin->id, $schedule->fresh()->user_id);
+
+        // booking for them
+        $this->postJson(self::URL, [
+            'schedule_type_id' => $abrigo->id, 'user_id' => $externo->id,
+            'start' => "$day 14:00", 'end' => "$day 16:00",
+        ])->assertStatus(422)->assertJsonPath('errors.user_id.0', $refused);
+        $this->assertSame(0, Schedule::where('user_id', $externo->id)->count());
+
+        // moving one of theirs (another type) into the primary type
+        $this->patchJson(self::URL . "/{$other->id}", ['user_id' => $externo->id])->assertOk();
+        $this->patchJson(self::URL . "/{$other->id}", ['schedule_type_id' => $abrigo->id])->assertStatus(422)->assertJsonPath('errors.user_id.0', $refused);
+        $this->assertSame($limpeza->id, $other->fresh()->schedule_type_id);
+
+        // anyone who can book still takes it over
+        $this->patchJson(self::URL . "/{$schedule->id}", ['user_id' => $novo->id])->assertOk();
+        $this->assertSame($novo->id, $schedule->fresh()->user_id);
+    }
+
+    public function test_the_admin_owner_list_leaves_out_externos_on_the_primary_type(): void
+    {
+        $abrigo = $this->type();
+        $limpeza = $this->type(primary: false, name: 'Limpeza');
+        $admin = $this->admin();
+        $externo = $this->externo();
+        $novo = $this->novo();
+
+        Filament::setCurrentPanel('admin');
+        $this->actingAs($admin, 'web');
+
+        $owners = function (ScheduleType $type): array {
+            $ids = [];
+            Livewire::test(\App\Filament\Resources\Schedules\Pages\CreateSchedule::class)
+                ->fillForm(['schedule_type_id' => $type->id])
+                ->assertFormFieldExists('user_id', function ($field) use (&$ids) {
+                    $ids = array_keys($field->getOptions());
+
+                    return true;
+                });
+
+            return $ids;
+        };
+
+        $this->assertNotContains($externo->id, $owners($abrigo));
+        $this->assertContains($novo->id, $owners($abrigo));
+        $this->assertContains($admin->id, $owners($abrigo));
+        $this->assertContains($externo->id, $owners($limpeza));
+    }
+
+    public function test_an_externo_stays_on_a_schedule_of_another_type_back_to_pending(): void
+    {
+        $limpeza = $this->type(primary: false, name: 'Limpeza');
+        $externo = $this->externo();
+        $schedule = $this->schedule($this->experiente(), $limpeza, '10:00', '12:00', ScheduleStatus::Approved);
+        $schedule->schedule_users()->create(['user_id' => $externo->id, 'status' => ScheduleStatus::Approved]);
+        Notification::fake();
+
+        $this->actingAs($this->admin(), 'web');
+        $schedule->update(['status' => ScheduleStatus::Pending]);
+
+        $this->assertSame(ScheduleStatus::Pending, $schedule->schedule_users()->where('user_id', $externo->id)->value('status'));
+        Notification::assertNotSentTo($externo, \App\Notifications\AttendanceCancelledNotApproved::class);
     }
 
     public function test_past_schedules_cannot_be_joined_left_or_edited_without_the_permission(): void

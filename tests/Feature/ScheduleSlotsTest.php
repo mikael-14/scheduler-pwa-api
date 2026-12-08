@@ -173,6 +173,74 @@ class ScheduleSlotsTest extends TestCase
         $this->assertSame(2, Schedule::count());
     }
 
+    public function test_on_the_primary_type_the_slot_is_never_handed_to_an_externo(): void
+    {
+        $type = $this->shiftType();
+        $type->update(['primary' => true]);
+        $slot = $this->slot($type);
+        Permission::firstOrCreate(['name' => 'independent_schedule', 'guard_name' => 'web']);
+        [$olga, $rui] = [$this->volunteer('Olga'), $this->volunteer('Rui')];
+        $olga->givePermissionTo('independent_schedule');
+        $rui->givePermissionTo('independent_schedule');
+        $externo = $this->externo();
+
+        // approved, the Externo joined before Rui (stored as is: the situation, not what is checked)
+        $schedule = new Schedule([
+            'schedule_type_id' => $type->id, 'schedule_type_slot_id' => $slot->id, 'user_id' => $olga->id,
+            'status' => ScheduleStatus::Approved, 'start' => $slot->start, 'end' => $slot->end, 'all_day' => false,
+        ]);
+        $schedule->saveQuietly();
+        foreach ([[$externo, 2], [$rui, 1]] as [$person, $hoursAgo]) {
+            $row = $schedule->schedule_users()->make(['user_id' => $person->id, 'status' => ScheduleStatus::Approved]);
+            $row->created_at = now()->subHours($hoursAgo);
+            $row->saveQuietly();
+        }
+
+        // Olga leaves: Rui takes it, not the Externo who joined first
+        Sanctum::actingAs($olga);
+        $this->deleteJson(self::URL . "/{$schedule->id}/participation")->assertOk();
+        $schedule->refresh();
+        $this->assertSame($rui->id, $schedule->user_id);
+        $this->assertSame(ScheduleStatus::Approved, $schedule->status);
+        $this->assertSame([$externo->id], $schedule->schedule_users()->pluck('user_id')->all());
+
+        // Rui leaves too: only the Externo is left, who may not take it, so it is cancelled
+        Sanctum::actingAs($rui);
+        $this->deleteJson(self::URL . "/{$schedule->id}/participation")->assertOk();
+        $schedule->refresh();
+        $this->assertSame($rui->id, $schedule->user_id);
+        $this->assertSame(ScheduleStatus::Cancelled, $schedule->status);
+    }
+
+    public function test_on_other_types_an_externo_can_be_handed_the_slot(): void
+    {
+        $slot = $this->slot($this->shiftType());
+        $olga = $this->volunteer('Olga');
+        $externo = $this->externo();
+        $this->take($olga, $slot)->assertOk();
+        $this->take($externo, $slot)->assertOk();
+        $schedule = Schedule::sole();
+
+        Sanctum::actingAs($olga);
+        $this->deleteJson(self::URL . "/{$schedule->id}/participation")->assertOk();
+
+        $this->assertSame($externo->id, $schedule->fresh()->user_id);
+    }
+
+    private function externo(): User
+    {
+        $permissions = ['view_any_schedule', 'view_schedule', 'participate_schedule', 'cancel_participation_schedule'];
+        foreach ($permissions as $permission) {
+            Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'web']);
+        }
+        Role::firstOrCreate(['name' => 'externo', 'guard_name' => 'web'])->syncPermissions($permissions);
+
+        $user = User::factory()->create(['approved_at' => now(), 'status' => true, 'name' => 'Xavier Externo']);
+        $user->assignRole('externo');
+
+        return $user;
+    }
+
     public function test_a_slot_that_started_cannot_be_taken(): void
     {
         $type = $this->shiftType();

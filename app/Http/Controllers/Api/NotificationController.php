@@ -23,6 +23,8 @@ class NotificationController extends Controller
         \App\Notifications\ScheduleStatusChanged::class => 'schedule_status',
         \App\Notifications\ScheduleParticipantAdded::class => 'participant_added',
         \App\Notifications\ScheduleParticipantRemoved::class => 'participant_removed',
+        \App\Notifications\AttendanceCancelledNotApproved::class => 'participant_removed',
+        \App\Notifications\ScheduleApprovedAgain::class => 'schedule_status',
         \App\Notifications\ScheduleBookedForYou::class => 'booked_for_you',
         \App\Notifications\ScheduleUpdated::class => 'schedule_updated',
         \App\Notifications\CoverageAlert::class => 'coverage',

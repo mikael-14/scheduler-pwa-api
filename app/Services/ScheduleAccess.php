@@ -15,7 +15,8 @@ use Illuminate\Validation\ValidationException;
  * Who may do what with a schedule, for the API and the admin panel (SchedulePolicy).
  *
  * - `view_any_schedule` opens the shared agenda; without `view_inactive_schedule` it only shows
- *   pending / approved schedules and the person's own.
+ *   pending / approved schedules and the person's own (no pending ones of the primary type for
+ *   someone who cannot book: approvedOnly).
  * - A person changes or deletes their own schedules until they start; other people's need the
  *   *_any_schedule permissions. Once started only the description changes (and participants are
  *   marked as not shown), unless they have `update_past_schedule`.
@@ -104,8 +105,13 @@ class ScheduleAccess
 
         $managed = $seesInactive ? ScheduleTypeScope::managedTypeIds($user) : [];
 
-        return $query->where(function (Builder $visible) use ($user, $managed) {
-            $visible->whereIn('status', [ScheduleStatus::Pending, ScheduleStatus::Approved])
+        // pending ones of the primary type stay hidden from people who only go on approved ones
+        $hiddenPending = static::cannotBook($user) ? static::primaryTypeIds() : [];
+
+        return $query->where(function (Builder $visible) use ($user, $managed, $hiddenPending) {
+            $visible->where('status', ScheduleStatus::Approved)
+                ->orWhere(fn(Builder $pending) => $pending->where('status', ScheduleStatus::Pending)
+                    ->when($hiddenPending !== [], fn(Builder $q) => $q->whereNotIn('schedule_type_id', $hiddenPending)))
                 ->orWhere('user_id', $user->id)
                 ->orWhereHas('schedule_users', fn(Builder $su) => $su->where('user_id', $user->id))
                 ->when($managed !== [], fn(Builder $q) => $q->orWhereIn('schedule_type_id', $managed));
@@ -115,8 +121,32 @@ class ScheduleAccess
     public static function canView(User $user, Schedule $schedule): bool
     {
         return ScheduleTypeScope::can($user, 'view_inactive_schedule', $schedule)
-            || in_array($schedule->status, [ScheduleStatus::Pending, ScheduleStatus::Approved], true)
+            || $schedule->status === ScheduleStatus::Approved
+            || ($schedule->status === ScheduleStatus::Pending && ! static::approvedOnly($user, $schedule))
             || static::isOwnerOrParticipant($user, $schedule);
+    }
+
+    /**
+     * The primary type (the shelter), for someone who cannot book (no `create_schedule`, e.g. an
+     * Externo): they only go on approved schedules. They see and join only those, and are taken off
+     * one that goes back to pending (ScheduleParticipation::dropApprovedOnly), until it is approved
+     * again. Other types are not affected.
+     */
+    public static function approvedOnly(User $user, Schedule $schedule): bool
+    {
+        return static::cannotBook($user)
+            && in_array((int) $schedule->schedule_type_id, static::primaryTypeIds(), true);
+    }
+
+    private static function cannotBook(User $user): bool
+    {
+        return ! $user->can('create_schedule');
+    }
+
+    /** @return list<int> */
+    private static function primaryTypeIds(): array
+    {
+        return \App\Models\ScheduleType::query()->where('primary', true)->pluck('id')->map(fn($id) => (int) $id)->all();
     }
 
     /** Started before today: only `update_past_schedule` may change it or take part in it. */
@@ -222,7 +252,8 @@ class ScheduleAccess
     }
 
     /**
-     * `participate_schedule`: join someone else's pending or approved schedule, from today on.
+     * `participate_schedule`: join someone else's pending or approved schedule, from today on
+     * (only approved ones of the primary type for someone who cannot book: approvedOnly).
      * The participation has the schedule's status: joining an approved one keeps it approved.
      * Whole-day schedules are not joined: their owner or an admin adds the people.
      */
@@ -231,7 +262,8 @@ class ScheduleAccess
         return $user->can('participate_schedule')
             && $schedule->user_id !== $user->id
             && ! $schedule->all_day
-            && in_array($schedule->status, [ScheduleStatus::Pending, ScheduleStatus::Approved], true)
+            && ($schedule->status === ScheduleStatus::Approved
+                || ($schedule->status === ScheduleStatus::Pending && ! static::approvedOnly($user, $schedule)))
             && ! static::isPastLocked($user, $schedule)
             && ! static::participation($user, $schedule)
             // joining again after cancelling: like cancelling, only before it starts
@@ -468,6 +500,8 @@ class ScheduleAccess
             return;
         }
 
+        static::enforceOwnerCanBook($schedule);
+
         if (! $schedule->exists) {
             if (! $schedule->user_id) {
                 $schedule->user_id = $user->id;
@@ -481,6 +515,43 @@ class ScheduleAccess
         if ($schedule->isDirty('user_id') && ! static::maySetOwner($user, $schedule)) {
             static::fail('user_id', __('This action is unauthorized.'), __('Only you can be the owner of your schedules.'));
         }
+    }
+
+    /**
+     * A primary schedule is never owned by someone who only goes on approved ones (approvedOnly,
+     * e.g. an Externo): an admin does not book one for them, hand one over to them, or move theirs
+     * into the primary type. (Slot schedules: ScheduleSlots::ownerLeaves skips them.)
+     */
+    private static function enforceOwnerCanBook(Schedule $schedule): void
+    {
+        if ($schedule->exists && ! $schedule->isDirty(['user_id', 'schedule_type_id'])) {
+            return;
+        }
+
+        $owner = $schedule->user_id ? User::find($schedule->user_id) : null;
+
+        if ($owner && static::approvedOnly($owner, $schedule)) {
+            static::fail('user_id', __('This action is unauthorized.'), __(':name only joins approved schedules of this type and cannot be its owner.', ['name' => $owner->name]));
+        }
+    }
+
+    /**
+     * The admin panel's owner picker: on the primary type, only people who can book
+     * (`create_schedule`), as enforceOwnerCanBook refuses the others. The current owner stays
+     * listed, so an existing schedule still shows who has it. Other types: everyone.
+     */
+    public static function scopePossibleOwners(Builder $users, mixed $typeId, mixed $currentOwnerId = null): Builder
+    {
+        if (! filled($typeId) || ! in_array((int) $typeId, static::primaryTypeIds(), true)) {
+            return $users;
+        }
+
+        $canBook = \Spatie\Permission\Models\Permission::where('name', 'create_schedule')->exists()
+            ? User::permission('create_schedule')->pluck('id')->all()
+            : [];
+
+        return $users->where(fn(Builder $q) => $q->whereKey($canBook)
+            ->when(filled($currentOwnerId), fn(Builder $q) => $q->orWhereKey((int) $currentOwnerId)));
     }
 
     private static function statusProblem(ScheduleStatus $to): string

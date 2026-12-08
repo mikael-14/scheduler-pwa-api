@@ -514,6 +514,22 @@ depends on how much you trust that person.
   go alone there; no whole-day schedules.
 - **Externo**: only **joins** other people's schedules and leaves them; never books. On the
   primary type treated like a Novo (cannot go alone).
+  - **Primary type: approved schedules only.** Whoever cannot book (no `create_schedule`) does not
+    see pending primary schedules on the calendar and cannot join them (`ScheduleAccess::approvedOnly`).
+    Other types (cleaning, events...) are not affected.
+  - When an approved primary schedule goes back to **pending** (a time change, the person who may
+    go alone leaving, an admin), they are taken off it as cancelled, with
+    `schedule_users.cancel_reason = not_approved`, and told (`AttendanceCancelledNotApproved`).
+    They no longer see it.
+  - Once it is **approved again**, they are told they can join again (`ScheduleApprovedAgain`)
+    when they still can. They are not put back: they join again themselves. Someone who left on
+    their own is not told.
+  - A primary **slot** schedule whose owner leaves is never handed to them: it goes to the first
+    person on it who can book, or is cancelled when nobody else can take it (`ScheduleSlots::ownerLeaves`).
+  - Nor does an admin make them the owner of a primary schedule: handing one over, booking one
+    for them, or moving one of theirs into the primary type is refused (`ScheduleAccess::enforceOwner`).
+    The admin form's owner list leaves them out once the primary type is picked
+    (`ScheduleAccess::scopePossibleOwners`).
 
 What an **Admin** still cannot do, whatever is ticked (**never above yourself**, see above):
 

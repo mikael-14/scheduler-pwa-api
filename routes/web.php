@@ -22,10 +22,11 @@ Route::get('/admin.webmanifest', function () {
         'display' => 'standalone',
         'theme_color' => '#c026d3',
         'background_color' => '#f8fafc',
+        // white-background variant of the PWA icon, so the admin shortcut is easy to tell apart from the app
         'icons' => [
-            ['src' => '/img/icons/icon-192x192.png', 'sizes' => '192x192', 'type' => 'image/png', 'purpose' => 'any'],
-            ['src' => '/img/icons/icon-512x512.png', 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any'],
-            ['src' => '/img/icons/icon-maskable-512x512.png', 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'maskable'],
+            ['src' => '/img/icons/admin-icon-192x192.png', 'sizes' => '192x192', 'type' => 'image/png', 'purpose' => 'any'],
+            ['src' => '/img/icons/admin-icon-512x512.png', 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'any'],
+            ['src' => '/img/icons/admin-icon-maskable-512x512.png', 'sizes' => '512x512', 'type' => 'image/png', 'purpose' => 'maskable'],
         ],
         // lets the start page ask Chrome "is the admin already installed?" (getInstalledRelatedApps)
         'related_applications' => [

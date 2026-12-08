@@ -24,6 +24,7 @@ use Illuminate\Database\Eloquent\Attributes\ObservedBy;
  * @property int $user_id
  * @property string $status
  * @property string|null $description
+ * @property string|null $cancel_reason
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * 
@@ -41,6 +42,12 @@ class ScheduleUser extends Model implements Auditable
 	use \Illuminate\Database\Eloquent\SoftDeletes;
 
 	public const DELETED_AT = 'cancelled_at';
+
+	/**
+	 * cancel_reason: taken off by the system, a primary schedule that went back to pending, as
+	 * they only go on approved ones (ScheduleParticipation::dropApprovedOnly).
+	 */
+	public const CANCELLED_NOT_APPROVED = 'not_approved';
 
 	protected $table = 'schedule_users';
 
@@ -108,6 +115,7 @@ class ScheduleUser extends Model implements Auditable
 		// when that is approved, in the saving hooks above)
 		static::restoring(function (ScheduleUser $participant) {
 			$participant->status = Schedule::statusForNewParticipant($participant->schedule_id) ?? ScheduleStatus::Pending;
+			$participant->cancel_reason = null;
 		});
 		// Added again (admin form, API participant list) while a cancelled row of theirs is there:
 		// that old row makes way (one row per person and schedule)

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\ScheduleStatus;
 use App\Models\Schedule;
 use App\Models\ScheduleUser;
 use App\Models\User;
@@ -45,6 +46,75 @@ class ScheduleParticipation
         }
 
         $schedule->schedule_users()->where('user_id', $user->id)->first()?->delete();
+    }
+
+    /**
+     * From ScheduleObserver: a primary schedule went back to pending. The people on it who only go
+     * on approved ones (ScheduleAccess::approvedOnly, e.g. an Externo) are taken off, marked
+     * CANCELLED_NOT_APPROVED: they are told (ScheduleUserObserver) and, once it is approved again,
+     * told they can join again (approvedAgain). The owner, the others and the approvers hear it
+     * like any cancellation.
+     */
+    public static function dropApprovedOnly(Schedule $schedule): void
+    {
+        if (! $schedule->wasChanged('status') || $schedule->status !== ScheduleStatus::Pending) {
+            return;
+        }
+
+        // their status first (as Schedule::updated does too): an approved participant leaving
+        // would make the primary rule check the hours again, for someone who covers nobody
+        $schedule->shareStatusWithParticipants();
+
+        $dropped = $schedule->schedule_users()->with('user')->get()
+            ->filter(fn(ScheduleUser $participant) => $participant->user && ScheduleAccess::approvedOnly($participant->user, $schedule));
+
+        foreach ($dropped as $participant) {
+            $participant->forceFill(['cancel_reason' => ScheduleUser::CANCELLED_NOT_APPROVED])->saveQuietly();
+            $participant->delete();
+        }
+
+        if ($dropped->isNotEmpty()) {
+            // the notices that follow (changes, back to pending) are not for them any more
+            $schedule->unsetRelation('schedule_users');
+        }
+    }
+
+    /**
+     * From ScheduleObserver: a primary schedule is approved again. Whoever dropApprovedOnly took off
+     * is told they can join again, when they still can (it has not started, a place is free...).
+     * Told once: the mark goes, and they stay a plain cancelled participation.
+     */
+    public static function approvedAgain(Schedule $schedule): void
+    {
+        if (! $schedule->wasChanged('status') || $schedule->status !== ScheduleStatus::Approved) {
+            return;
+        }
+
+        $dropped = $schedule->cancelled_schedule_users()
+            ->where('cancel_reason', ScheduleUser::CANCELLED_NOT_APPROVED)
+            ->with('user')
+            ->get();
+
+        if ($dropped->isEmpty()) {
+            return;
+        }
+
+        ScheduleUser::onlyTrashed()->whereKey($dropped->modelKeys())->update(['cancel_reason' => null]);
+        $schedule->loadMissing('schedule_type');
+
+        foreach ($dropped as $participant) {
+            $user = $participant->user;
+
+            if (! $user || ! $user->status || ! $user->approved_at || ! ScheduleAccess::canJoin($user, $schedule)) {
+                continue;
+            }
+
+            try {
+                $user->notify(new \App\Notifications\ScheduleApprovedAgain($schedule));
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        }
     }
 
     /** Admin panel: a cancelled participation put back, as if they joined again. */

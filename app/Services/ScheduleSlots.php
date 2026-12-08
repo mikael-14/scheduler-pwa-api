@@ -114,17 +114,22 @@ class ScheduleSlots
 
     /**
      * The owner leaves their slot schedule: the person who joined first becomes its owner, and the
-     * one leaving stays on it as cancelled (the others are told they left). Nobody else on it:
+     * one leaving stays on it as cancelled (the others are told they left). Never someone who only
+     * goes on approved schedules of the primary type (ScheduleAccess::approvedOnly, e.g. an
+     * Externo): they do not book, so they do not own one either. Nobody else on it who may take it:
      * the schedule is cancelled.
      */
     public static function ownerLeaves(User $user, Schedule $schedule): void
     {
         DB::transaction(function () use ($user, $schedule) {
             $next = $schedule->schedule_users()
+                ->with('user')
                 ->whereIn('status', [ScheduleStatus::Pending, ScheduleStatus::Approved])
                 ->orderBy('created_at')
                 ->orderBy('id')
-                ->first();
+                ->get()
+                ->first(fn(ScheduleUser $participant) => $participant->user
+                    && ! ScheduleAccess::approvedOnly($participant->user, $schedule));
 
             if (! $next) {
                 $schedule->update(['status' => ScheduleStatus::Cancelled]);

@@ -50,7 +50,12 @@ class ScheduleForm
                 // the owner: you, unless you may book for / hand over to others (also enforced on save)
                 UserSelect::make('user_id')
                     ->label(__('Select User'))
-                    ->relationship('user', 'name')
+                    // primary type: nobody who only joins approved schedules (e.g. an Externo)
+                    ->relationship('user', 'name', fn(\Illuminate\Database\Eloquent\Builder $query, Get $get, $record) => ScheduleAccess::scopePossibleOwners(
+                        $query,
+                        $get('schedule_type_id'),
+                        $record instanceof \App\Models\Schedule ? $record->getOriginal('user_id') : null,
+                    ))
                     ->default(fn() => Filament::auth()->id())
                     ->disabled(fn($record) => self::onlyDescription($record) || ! ScheduleAccess::maySetOwner(Filament::auth()->user(), $record instanceof \App\Models\Schedule ? $record : null))
                     ->dehydrated(fn($record) => ! self::onlyDescription($record) && ScheduleAccess::maySetOwner(Filament::auth()->user(), $record instanceof \App\Models\Schedule ? $record : null))
