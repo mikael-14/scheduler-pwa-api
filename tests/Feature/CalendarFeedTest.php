@@ -75,7 +75,16 @@ class CalendarFeedTest extends TestCase
         $this->assertArrayNotHasKey('calendar_token', $this->getJson('/api/user')->json('user'));
     }
 
-    public function test_feed_has_my_schedules_and_participations_but_not_rejected_or_other_peoples(): void
+    /** The VEVENT block of one schedule in a feed (unfolded), or null when it is not there. */
+    private function event(string $ics, Schedule $schedule): ?string
+    {
+        $ics = str_replace("\r\n ", '', $ics);
+        preg_match_all('/BEGIN:VEVENT\r\n.*?END:VEVENT/s', $ics, $events);
+
+        return collect($events[0])->first(fn($e) => str_contains($e, 'UID:schedule-' . $schedule->id . '@'));
+    }
+
+    public function test_feed_has_my_schedules_and_participations_but_not_other_peoples(): void
     {
         $type = $this->type();
         $me = $this->user();
@@ -83,11 +92,8 @@ class CalendarFeedTest extends TestCase
 
         $mine = $this->schedule($me, $type, ScheduleStatus::Approved);
         $minePending = $this->schedule($me, $type, ScheduleStatus::Pending);
-        $rejected = $this->schedule($me, $type, ScheduleStatus::Rejected);
         $joined = $this->schedule($other, $type, ScheduleStatus::Approved);
         $joined->schedule_users()->create(['user_id' => $me->id, 'status' => ScheduleStatus::Approved]);
-        $left = $this->schedule($other, $type, ScheduleStatus::Approved);
-        $left->schedule_users()->create(['user_id' => $me->id, 'status' => ScheduleStatus::Approved])->delete();
         $notMine = $this->schedule($other, $type, ScheduleStatus::Approved);
 
         $url = $this->feedUrl($me);
@@ -98,18 +104,40 @@ class CalendarFeedTest extends TestCase
         $ics = $response->getContent();
 
         $this->assertStringContainsString('BEGIN:VCALENDAR', $ics);
-        foreach ([$mine, $minePending, $joined] as $schedule) {
-            $this->assertStringContainsString('UID:schedule-' . $schedule->id . '@', $ics);
-        }
-        foreach ([$rejected, $left, $notMine] as $schedule) {
-            $this->assertStringNotContainsString('UID:schedule-' . $schedule->id . '@', $ics);
-        }
-
-        $this->assertStringContainsString('STATUS:TENTATIVE', $ics);
+        $this->assertStringContainsString('STATUS:CONFIRMED', $this->event($ics, $mine));
+        $this->assertStringContainsString('STATUS:CONFIRMED', $this->event($ics, $joined));
+        $this->assertStringContainsString('STATUS:TENTATIVE', $this->event($ics, $minePending));
+        $this->assertNull($this->event($ics, $notMine));
         $this->assertStringContainsString('Bring gloves\, please\; thanks', $ics);
         $this->assertStringNotContainsString('secret staff note', $ics);
         // times in UTC
         $this->assertStringContainsString('DTSTART:' . $mine->start->copy()->utc()->format('Ymd\THis\Z'), $ics);
+    }
+
+    public function test_called_off_schedules_drop_out_of_the_feed(): void
+    {
+        $type = $this->type();
+        $me = $this->user();
+        $other = $this->user();
+
+        $rejected = $this->schedule($me, $type, ScheduleStatus::Rejected);
+        $cancelled = $this->schedule($me, $type, ScheduleStatus::Cancelled);
+        $notShown = $this->schedule($me, $type, ScheduleStatus::NotShown);
+        $deleted = $this->schedule($me, $type, ScheduleStatus::Approved);
+        Schedule::withoutEvents(fn() => $deleted->delete());
+        // I left someone else's schedule: called off for me only
+        $left = $this->schedule($other, $type, ScheduleStatus::Approved);
+        $left->schedule_users()->create(['user_id' => $me->id, 'status' => ScheduleStatus::Approved])->delete();
+
+        $ics = $this->get($this->feedUrl($me))->assertOk()->getContent();
+
+        foreach ([$rejected, $cancelled, $notShown, $deleted, $left] as $schedule) {
+            $this->assertNull($this->event($ics, $schedule), "schedule {$schedule->id} is not in the feed");
+        }
+
+        // the schedule I left: the owner still has it
+        $theirs = $this->get($this->feedUrl($other))->getContent();
+        $this->assertStringContainsString('STATUS:CONFIRMED', $this->event($theirs, $left));
     }
 
     public function test_all_day_schedules_are_dates_with_an_exclusive_end(): void

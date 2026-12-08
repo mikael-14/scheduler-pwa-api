@@ -13,6 +13,7 @@ use Filament\Tables\Filters\SelectFilter;
 use Filament\Tables\Filters\TernaryFilter;
 use Filament\Tables\Table;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Str;
 
 class NotificationLogsTable
 {
@@ -45,8 +46,12 @@ class NotificationLogsTable
                     ->toggleable(),
                 TextColumn::make('data.title')
                     ->label(__('Subject'))
-                    ->description(fn(NotificationLog $record) => strip_tags((string) ($record->data['body'] ?? '')))
+                    // a short preview of the body; the whole of it on hover and on the View page
+                    ->description(fn(NotificationLog $record) => Str::limit(self::plainBody($record), 90))
+                    ->tooltip(fn(NotificationLog $record) => Str::length(self::plainBody($record)) > 90 ? self::plainBody($record) : null)
                     ->wrap()
+                    // without a minimum the other columns squeeze it to a word per line
+                    ->extraAttributes(['style' => 'min-width: 20rem'])
                     // title and body live in the JSON `data` column
                     ->searchable(query: fn(Builder $query, string $search) => $query->where('data', 'like', "%{$search}%")),
                 TextColumn::make('mail_status')
@@ -114,6 +119,12 @@ class NotificationLogsTable
             ->recordActions([
                 ViewAction::make(),
             ]);
+    }
+
+    /** The body as one line of plain text (it may hold HTML and line breaks). */
+    private static function plainBody(NotificationLog $record): string
+    {
+        return Str::squish(strip_tags((string) ($record->data['body'] ?? '')));
     }
 
     /** Sent / queued / failed, or "not sent" for rows where that way was not used. */

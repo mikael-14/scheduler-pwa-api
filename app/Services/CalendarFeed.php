@@ -20,10 +20,16 @@ class CalendarFeed
     public const DAYS_BACK = 90;
     public const DAYS_AHEAD = 365;
 
-    /** Statuses a feed shows: what is planned or took place (rejected / cancelled drop out). */
+    /**
+     * Statuses a feed shows: what is planned or took place. Rejected, cancelled and not shown
+     * schedules drop out, so the phone calendar removes them at its next refresh.
+     */
     public const STATUSES = [ScheduleStatus::Pending, ScheduleStatus::Approved, ScheduleStatus::Completed];
 
-    /** The schedules in a person's feed: theirs, and the ones they take part in (not cancelled). */
+    /**
+     * The schedules in a person's feed: theirs, and the ones they take part in. Deleted schedules
+     * and the ones the person left (both soft deleted) are not matched, so they drop out too.
+     */
     public static function schedulesFor(User $user): Collection
     {
         return Schedule::query()
@@ -33,7 +39,6 @@ class CalendarFeed
             ->where('start', '<=', now()->addDays(self::DAYS_AHEAD))
             ->where(function ($query) use ($user) {
                 $query->where('user_id', $user->id)
-                    // participations: cancelled ones are soft deleted, so not matched here
                     ->orWhereHas('schedule_users', fn($su) => $su->where('user_id', $user->id));
             })
             ->orderBy('start')
@@ -87,7 +92,11 @@ class CalendarFeed
     {
         $type = $schedule->schedule_type?->name ?? __('Schedule');
         $pending = $schedule->status === ScheduleStatus::Pending;
+
         $summary = $pending ? $type . ' (' . __('Pending') . ')' : $type;
+
+        // calendars keep the version with the newest stamp / highest sequence
+        $changed = $schedule->updated_at ?? now();
 
         $url = rtrim((string) config('app.pwa_url'), '/') . '/schedules/' . $schedule->id;
         $host = parse_url((string) config('app.url'), PHP_URL_HOST) ?: 'scheduler';
@@ -95,22 +104,20 @@ class CalendarFeed
         $lines = [
             'BEGIN:VEVENT',
             'UID:schedule-' . $schedule->id . '@' . $host,
-            'DTSTAMP:' . self::utc($schedule->updated_at ?? now()),
+            'DTSTAMP:' . self::utc($changed),
             // a calendar keeps the newest version of an event: the later the change, the higher
-            'SEQUENCE:' . max(0, (int) ($schedule->updated_at?->timestamp ?? 0) - 1700000000),
+            'SEQUENCE:' . max(0, $changed->timestamp - 1700000000),
             ...self::times($schedule),
             'SUMMARY:' . self::text($summary),
             'DESCRIPTION:' . self::text(self::description($schedule, $url)),
             'URL:' . $url,
             'STATUS:' . ($pending ? 'TENTATIVE' : 'CONFIRMED'),
             'TRANSP:OPAQUE',
+            'LAST-MODIFIED:' . self::utc($changed),
         ];
 
         if ($schedule->created_at) {
             $lines[] = 'CREATED:' . self::utc($schedule->created_at);
-        }
-        if ($schedule->updated_at) {
-            $lines[] = 'LAST-MODIFIED:' . self::utc($schedule->updated_at);
         }
 
         $lines[] = 'END:VEVENT';
