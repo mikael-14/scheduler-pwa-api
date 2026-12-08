@@ -13,7 +13,7 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('users', function (Blueprint $table) {
-            $table->boolean('panel_access')->default(true)->after('building_key');
+            $table->boolean('panel_access')->default(false)->after('building_key');
         });
     }
 
