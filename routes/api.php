@@ -68,6 +68,22 @@ Route::post('/pwa/subscription/renew', function (Request $request) {
     return response()->json(['success' => true]);
 })->middleware('throttle:10,1');
 
+// The service worker's background check (periodic sync), with nobody signed in: is this device's
+// subscription still working? `expired`: the push service dropped it (404/410), so the service
+// worker subscribes again and swaps it with the renew route above, the expired endpoint as proof.
+// 404 for an endpoint the API does not have or an account that may not get push.
+Route::post('/pwa/subscription/status', function (Request $request) {
+    $data = $request->validate(['endpoint' => 'required|string|max:2000']);
+
+    $subscription = app(config('webpush.model'))->findByEndpoint($data['endpoint']);
+    $user = $subscription?->subscribable;
+    if (! $user instanceof \App\Models\User || ! $user->status || ! $user->approved_at) {
+        return response()->json(['message' => 'Unknown subscription.'], 404);
+    }
+
+    return response()->json(['expired' => $subscription->isExpired()]);
+})->middleware('throttle:10,1');
+
 // Push, notification list: only for active, approved accounts
 Route::middleware(['auth:sanctum', 'active', 'approved'])->group(function () {
     // The public VAPID key the browser needs to create a push subscription
@@ -83,13 +99,19 @@ Route::middleware(['auth:sanctum', 'active', 'approved'])->group(function () {
         ]);
 
         // This updates or creates the subscription for the logged-in user
-        $request->user()->updatePushSubscription(
+        $subscription = $request->user()->updatePushSubscription(
             $request->endpoint,
             $request->keys['p256dh'],
             $request->keys['auth']
         );
 
-        return response()->json(['success' => true]);
+        // known: false when this user had no working subscription at this endpoint: new to the
+        // API, or marked expired after the push service answered 404/410. The app then replaces it
+        // with a fresh one (and deletes this one).
+        return response()->json([
+            'success' => true,
+            'known' => ! $subscription->wasRecentlyCreated && ! $subscription->isExpired(),
+        ]);
     });
 
     Route::delete('/pwa/subscribe', function (Request $request) {

@@ -19,7 +19,7 @@ class FilamentNotificationObserver
     {
         $user = $notification->notifiable;
 
-        if (! $user instanceof User || ! static::wantsPush($user, $notification) || ! $user->pushSubscriptions()->exists()) {
+        if (! $user instanceof User || ! static::wantsPush($user, $notification) || ! $user->pushSubscriptions()->live()->exists()) {
             return;
         }
 

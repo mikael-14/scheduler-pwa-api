@@ -19,6 +19,12 @@ Artisan::command('inspire', function () {
 // delete those expired for more than a day, so personal_access_tokens does not grow forever.
 Schedule::command('sanctum:prune-expired --hours=24')->daily();
 
+// Push subscriptions the push service dropped and no device swapped within 30 days
+// (App\Models\PushSubscription::EXPIRED_KEEP_DAYS)
+Schedule::command('model:prune', ['--model' => [\App\Models\PushSubscription::class]])
+    ->dailyAt('03:15')
+    ->timezone(config('app.timezone'));
+
 // Shared hosting (cPanel) has no Supervisor to keep `queue:work` running: with
 // QUEUE_WORK_VIA_SCHEDULER=true the cron that calls schedule:run every minute also sends the queued
 // emails and pushes, so they leave within a minute. Leave it off where a real worker runs.

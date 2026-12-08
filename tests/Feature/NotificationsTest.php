@@ -812,10 +812,17 @@ class NotificationsTest extends TestCase
 
         $this->getJson('/api/pwa/vapid-public-key')->assertOk()->assertJsonPath('key', 'PUBLIC-KEY');
 
-        $this->postJson('/api/pwa/subscribe', [
+        $subscribe = fn() => $this->postJson('/api/pwa/subscribe', [
             'endpoint' => 'https://push.example/abc', 'keys' => ['p256dh' => 'k1', 'auth' => 'k2'],
-        ])->assertOk();
+        ]);
+        // new to the API, then sent again from the same device
+        $subscribe()->assertOk()->assertJsonPath('known', false);
+        $subscribe()->assertOk()->assertJsonPath('known', true);
         $this->assertSame(1, $user->pushSubscriptions()->count());
+
+        // the push service dropped it: the app is told to replace it
+        $user->pushSubscriptions()->update(['expired_at' => now()]);
+        $subscribe()->assertOk()->assertJsonPath('known', false);
 
         $this->deleteJson('/api/pwa/subscribe', ['endpoint' => 'https://push.example/abc'])->assertOk();
         $this->assertSame(0, $user->pushSubscriptions()->count());

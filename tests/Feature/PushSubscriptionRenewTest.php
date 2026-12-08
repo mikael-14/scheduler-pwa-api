@@ -56,6 +56,33 @@ class PushSubscriptionRenewTest extends TestCase
         $this->assertDatabaseMissing('push_subscriptions', ['endpoint' => 'https://fcm.googleapis.com/fcm/send/new']);
     }
 
+    public function test_the_service_worker_learns_its_subscription_was_dropped_and_swaps_it(): void
+    {
+        $user = User::factory()->create(['status' => true, 'approved_at' => now()]);
+        $user->updatePushSubscription('https://push.example/phone', 'key', 'auth');
+        $status = fn(string $endpoint) => $this->postJson('/api/pwa/subscription/status', ['endpoint' => $endpoint]);
+
+        $status('https://push.example/phone')->assertOk()->assertJsonPath('expired', false);
+
+        // the push service answered 410
+        $user->pushSubscriptions()->update(['expired_at' => now()]);
+        $status('https://push.example/phone')->assertOk()->assertJsonPath('expired', true);
+
+        // the expired endpoint is still the proof for the swap
+        $this->postJson(self::URL, $this->payload('https://push.example/phone'))->assertOk();
+        $this->assertSame(['https://fcm.googleapis.com/fcm/send/new'], $user->pushSubscriptions()->live()->pluck('endpoint')->all());
+        $this->assertSame(1, $user->pushSubscriptions()->count());
+    }
+
+    public function test_the_status_of_an_unknown_endpoint_or_an_account_that_may_not_get_push_is_not_told(): void
+    {
+        $this->postJson('/api/pwa/subscription/status', ['endpoint' => 'https://push.example/guessed'])->assertNotFound();
+
+        $off = User::factory()->create(['status' => false, 'approved_at' => now()]);
+        $off->updatePushSubscription('https://push.example/off', 'key', 'auth');
+        $this->postJson('/api/pwa/subscription/status', ['endpoint' => 'https://push.example/off'])->assertNotFound();
+    }
+
     public function test_a_new_endpoint_must_be_an_address(): void
     {
         $this->postJson(self::URL, $this->payload('https://push.example/old', 'not an address'))

@@ -35,6 +35,12 @@ class AppServiceProvider extends ServiceProvider
             \App\Notifications\Channels\DatabaseChannel::class
         );
 
+        // A subscription the push service dropped is marked expired, not deleted (App\Models\PushSubscription)
+        $this->app->bind(
+            \NotificationChannels\WebPush\ReportHandler::class,
+            \App\Notifications\ExpiringReportHandler::class
+        );
+
         // "All notifications": remembers what was booked in this request / job only
         $this->app->scoped(\App\Services\ScheduleActivityFeed::class);
 
@@ -149,7 +155,11 @@ class AppServiceProvider extends ServiceProvider
 
         Event::listen(function (\NotificationChannels\WebPush\Events\NotificationFailed $event) {
             if ($id = $event->message->toArray()['tag'] ?? null) {
-                DeliveryLog::pushFailed($id, $event->report->getReason());
+                // 404/410: the push service dropped the subscription; it is marked expired until the
+                // device swaps it (ExpiringReportHandler)
+                DeliveryLog::pushFailed($id, $event->report->isSubscriptionExpired()
+                    ? __('The device is no longer subscribed to notifications; it will subscribe again when it next checks in.')
+                    : $event->report->getReason());
             }
         });
     }

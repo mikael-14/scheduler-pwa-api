@@ -130,6 +130,12 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, Auditable
         return $this->locale ?: config('app.locale');
     }
 
+    /** Pushes go only to devices still reachable, not to subscriptions marked expired (App\Models\PushSubscription). */
+    public function routeNotificationForWebPush(): \Illuminate\Database\Eloquent\Collection
+    {
+        return $this->pushSubscriptions()->live()->get();
+    }
+
     public function socialiteUsers()
     {
         return $this->hasMany(SocialiteUser::class, 'user_id', 'id');

@@ -128,14 +128,49 @@ class NotificationDeliveryLogTest extends TestCase
         $mixed->updatePushSubscription('https://push.example/phone', 'key', 'token');
         $log = $this->approveAs($this->withPermissions(['approve_schedule']), $this->pendingSchedule($mixed));
         $this->assertSame(DeliveryStatus::Sent, $log->push_status);
-        // the expired device was dropped by the channel
-        $this->assertSame(1, $mixed->pushSubscriptions()->count());
+        // the expired device is kept, marked, and no longer sent to
+        $this->assertSame(['https://push.example/phone'], $mixed->pushSubscriptions()->live()->pluck('endpoint')->all());
+        $this->assertNotNull($mixed->pushSubscriptions()->where('endpoint', 'https://push.example/old')->value('expired_at'));
 
         $failing = $this->user(['email_notification' => false]);
         $failing->updatePushSubscription('https://push.example/broken', 'key', 'token');
         $log = $this->approveAs($this->withPermissions(['approve_schedule']), $this->pendingSchedule($failing));
         $this->assertSame(DeliveryStatus::Failed, $log->push_status);
         $this->assertStringContainsString('HTTP 500', $log->delivery_error);
+    }
+
+    public function test_an_unsubscribed_device_is_logged_plainly_marked_expired_and_skipped_afterwards(): void
+    {
+        $this->pushServiceAnswers(['https://push.example/old' => 410]);
+
+        $owner = $this->user(['email_notification' => false]);
+        $owner->updatePushSubscription('https://push.example/old', 'key', 'token');
+        $approver = $this->withPermissions(['approve_schedule']);
+        $log = $this->approveAs($approver, $this->pendingSchedule($owner));
+
+        $this->assertSame(DeliveryStatus::Failed, $log->push_status);
+        $this->assertSame(__('The device is no longer subscribed to notifications; it will subscribe again when it next checks in.'), $log->delivery_error);
+        $this->assertSame(0, $owner->pushSubscriptions()->live()->count());
+        $this->assertSame(1, $owner->pushSubscriptions()->count());
+
+        // the next notification is not even queued as a push: no device can get it
+        $log = $this->approveAs($approver, $this->pendingSchedule($owner));
+        $this->assertNull($log->push_status);
+    }
+
+    public function test_expired_subscriptions_are_pruned_after_a_while(): void
+    {
+        $user = $this->user();
+        $user->updatePushSubscription('https://push.example/recent', 'key', 'token')->forceFill(['expired_at' => now()->subDays(5)])->save();
+        $user->updatePushSubscription('https://push.example/stale', 'key', 'token')->forceFill(['expired_at' => now()->subDays(31)])->save();
+        $user->updatePushSubscription('https://push.example/live', 'key', 'token');
+
+        $this->artisan('model:prune', ['--model' => [\App\Models\PushSubscription::class]])->assertSuccessful();
+
+        $this->assertEqualsCanonicalizing(
+            ['https://push.example/recent', 'https://push.example/live'],
+            $user->pushSubscriptions()->pluck('endpoint')->all()
+        );
     }
 
     public function test_a_failing_mail_server_is_recorded_as_a_failed_email(): void

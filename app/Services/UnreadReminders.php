@@ -87,7 +87,7 @@ class UnreadReminders
             ->where('push_notification', true)
             ->where('push_reminders', true)
             ->where(fn($query) => $query->whereNull('push_reminded_at')->orWhere('push_reminded_at', '<=', $due))
-            ->whereHas('pushSubscriptions')
+            ->whereHas('pushSubscriptions', fn($query) => $query->live())
             ->get();
 
         $result = ['people' => 0, 'notifications' => 0];
