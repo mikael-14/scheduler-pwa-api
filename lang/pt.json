@@ -635,5 +635,22 @@
     "Approved again, can join": "Aprovado de novo, pode participar",
     ":name only joins approved schedules of this type and cannot be its owner.": ":name só participa em agendamentos aprovados deste tipo e não pode ser o seu responsável.",
     "In Safari: File menu → \"Add to Dock\".":"No Safari: menu Ficheiro → \"Adicionar à Dock\".",
-    "Use the install icon in the address bar, or the browser menu → \"Install\" / \"Apps\". If there is none, open this page in Chrome or Edge.": "Use o ícone de instalar na barra de endereço, ou o menu do navegador → \"Instalar\" / \"Apps\". Se não existir, abra esta página no Chrome ou no Edge."
+    "Use the install icon in the address bar, or the browser menu → \"Install\" / \"Apps\". If there is none, open this page in Chrome or Edge.": "Use o ícone de instalar na barra de endereço, ou o menu do navegador → \"Instalar\" / \"Apps\". Se não existir, abra esta página no Chrome ou no Edge.",
+    "Already started": "Já começou",
+    "Cancel schedule": "Cancelar agendamento",
+    "Schedule cancelled": "Agendamento cancelado",
+    "Did not show": "Não compareceu",
+    "Participant did not show": "Participante não compareceu",
+    "The schedule and its participants are cancelled.": "O agendamento e os participantes ficam cancelados.",
+    "Tomorrow": "Amanhã",
+    "Reject selected": "Rejeitar selecionados",
+    "Types I manage": "Tipos que giro",
+    "Person (owner or participant)": "Pessoa (responsável ou participante)",
+    "Approved: :schedules schedules · :people people": "Aprovados: :schedules agendamentos · :people pessoas",
+    "Added to the internal note of each schedule.": "Fica na nota interna de cada agendamento.",
+    "Only pending schedules of the types you manage are approved; the others are left as they are.": "Só são aprovados os agendamentos pendentes dos tipos que gere; os outros ficam como estão.",
+    "Only pending schedules of the types you manage are rejected; the others are left as they are.": "Só são rejeitados os agendamentos pendentes dos tipos que gere; os outros ficam como estão.",
+    "{0} Nothing was approved|{1} 1 schedule approved|[2,*] :count schedules approved": "{0} Nada foi aprovado|{1} 1 agendamento aprovado|[2,*] :count agendamentos aprovados",
+    "{0} Nothing was rejected|{1} 1 schedule rejected|[2,*] :count schedules rejected": "{0} Nada foi rejeitado|{1} 1 agendamento rejeitado|[2,*] :count agendamentos rejeitados",
+    "{1} 1 was left as it is.|[2,*] :count were left as they are.": "{1} 1 ficou como estava.|[2,*] :count ficaram como estavam."
 }

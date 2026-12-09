@@ -81,9 +81,6 @@ class UpdateHandler extends ApprovedHandler
 
             $schedule->fill(Arr::only($data, ['start', 'end', 'all_day', 'description', 'schedule_type_id']));
 
-            // may approve it in its (new) type: otherwise a moved approved schedule waits again
-            $canApprove = ScheduleAccess::canApprove($actor, $schedule);
-
             if (array_key_exists('user_id', $data) && $data['user_id'] && $mayHandOver) {
                 $schedule->user_id = (int) $data['user_id'];
             }
@@ -94,14 +91,9 @@ class UpdateHandler extends ApprovedHandler
 
             if (array_key_exists('status', $data) && $data['status'] !== null) {
                 $schedule->status = ScheduleAccess::resolveStatus($actor, $data['status'], $originalStatus, $schedule);
-            } elseif (
-                ! $canApprove
-                && $originalStatus === ScheduleStatus::Approved
-                && $schedule->isDirty(['start', 'end', 'all_day', 'schedule_type_id'])
-            ) {
-                // The approval was for a different slot
-                $schedule->status = ScheduleStatus::Pending;
             }
+            // an approved schedule moved by someone who may not approve it goes back to pending on
+            // save (ScheduleAccess::resetApprovalWhenMoved), also from the admin panel
 
             // participants are stored after the schedule; the primary rule counts them already
             PrimaryScheduleRule::withCompanions(

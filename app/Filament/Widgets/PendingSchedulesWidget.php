@@ -3,7 +3,15 @@
 namespace App\Filament\Widgets;
 
 use App\Enums\ScheduleStatus;
+use App\Filament\Actions\ScheduleDecisions;
 use App\Models\Schedule;
+use App\Models\ScheduleType;
+use App\Services\AgendaSummary;
+use App\Services\ScheduleAccess;
+use App\Services\ScheduleSlots;
+use App\Services\ScheduleTypeScope;
+use Carbon\CarbonImmutable;
+use Filament\Actions\BulkActionGroup;
 use App\Services\PrimaryScheduleRule;
 use Filament\Actions\Action;
 use Filament\Forms\Components\Textarea;
@@ -13,9 +21,13 @@ use Filament\Facades\Filament;
 use Filament\Notifications\Notification;
 use Filament\Tables\Columns\ColorColumn;
 use Filament\Tables\Columns\TextColumn;
+use Filament\Tables\Filters\SelectFilter;
+use Filament\Tables\Grouping\Group;
 use Filament\Tables\Table;
 use Filament\Widgets\TableWidget;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
+use Illuminate\Support\HtmlString;
 
 class PendingSchedulesWidget extends TableWidget
 {
@@ -114,7 +126,8 @@ class PendingSchedulesWidget extends TableWidget
                     ->color('danger'),
             ])
             ->action(function (Schedule $record, array $data, array $arguments) {
-                if ($record->status !== ScheduleStatus::Pending) {
+                // as the other decisions: still pending, and of a type they manage (checked again here)
+                if (! ScheduleDecisions::canDecide(Filament::auth()->user(), $record->refresh())) {
                     Notification::make()->title(__('This schedule is no longer pending.'))->warning()->send();
 
                     return;
@@ -172,8 +185,23 @@ class PendingSchedulesWidget extends TableWidget
                     ->dateTime(fn(Schedule $record) => $record->all_day
                         ? config('app.date_format')
                         : config('app.date_time_format'))
-                    ->description(fn(Schedule $record) => $record->all_day ? __('No time') : null)
+                    ->description(fn(Schedule $record) => ScheduleAccess::hasStarted($record)
+                        ? __('Already started')
+                        : ($record->all_day ? __('No time') : null))
+                    ->color(fn(Schedule $record) => ScheduleAccess::hasStarted($record) ? 'danger' : null)
                     ->sortable(),
+                // types that use slots: how full the slot is
+                TextColumn::make('slot')
+                    ->label(__('Slot'))
+                    ->state(function (Schedule $record) {
+                        $slot = ScheduleSlots::summary($record);
+
+                        return $slot ? ($slot['capacity'] ? "{$slot['people']}/{$slot['capacity']}" : (string) $slot['people']) : null;
+                    })
+                    ->tooltip(fn(Schedule $record) => ScheduleSlots::summary($record)['comment'] ?? null)
+                    ->icon('heroicon-m-users')
+                    ->visible(fn() => ! $compact && static::managedTypes()->contains('uses_slots', true))
+                    ->placeholder('-'),
                 TextColumn::make('end')
                     ->label(__('End'))
                     ->dateTime(config('app.date_time_format'))
@@ -188,31 +216,92 @@ class PendingSchedulesWidget extends TableWidget
             ])
             ->recordActions([
                 $this->reviewAction(),
-                Action::make('approve')
-                    ->label(__('Approve'))
-                    ->icon('heroicon-o-check')
-                    ->color('success')
-                    ->iconButton()
-                    ->requiresConfirmation()
-                    ->action(function (Schedule $record) {
-                        $record->approve();
-
-                        Notification::make()->title(__('Records approved successfully'))->success()->send();
-                    }),
-                Action::make('reject')
-                    ->label(__('Reject'))
-                    ->icon('heroicon-o-x-circle')
-                    ->color('danger')
-                    ->iconButton()
-                    ->requiresConfirmation()
-                    ->action(function (Schedule $record) {
-                        $record->reject();
-
-                        Notification::make()->title(__('Schedule rejected'))->success()->send();
-                    }),
+                ScheduleDecisions::approveAction(),
+                ScheduleDecisions::rejectAction(),
+            ])
+            // the Approvals page: by day with what is already approved on it, a type filter, bulk decisions
+            ->groups($compact ? [] : [$this->dayGroup()])
+            ->defaultGroup($compact ? null : 'day')
+            ->groupingSettingsHidden()
+            ->filters($compact ? [] : [
+                SelectFilter::make('schedule_type')
+                    ->label(__('Type'))
+                    ->options(fn() => static::managedTypes()->pluck('name', 'id')->all())
+                    ->multiple()
+                    ->query(fn(Builder $query, array $data) => $query->when(
+                        $data['values'] ?? [],
+                        fn(Builder $query, array $ids) => $query->whereIn('schedule_type_id', $ids),
+                    )),
+            ])
+            ->persistFiltersInSession()
+            ->toolbarActions($compact ? [] : [
+                BulkActionGroup::make([
+                    ScheduleDecisions::approveBulkAction(),
+                    ScheduleDecisions::rejectBulkAction(),
+                ]),
             ])
             ->emptyStateHeading(__('No schedules awaiting approval'))
             ->emptyStateIcon('heroicon-o-check-circle')
-            ->paginated($compact ? false : [5, 10, 25]);
+            ->paginated($compact ? false : [10, 25, 50]);
+    }
+
+    /** One group per day: the date (red once it started) and what is already approved on it. */
+    private function dayGroup(): Group
+    {
+        return Group::make('start')
+            ->id('day')
+            ->label(__('Day'))
+            ->date()
+            ->collapsible()
+            ->getTitleFromRecordUsing(function (Schedule $record) {
+                $day = CarbonImmutable::parse($record->start->toDateString());
+                $today = CarbonImmutable::today();
+                $label = $day->translatedFormat('l, j M Y');
+
+                if ($day->lt($today)) {
+                    return new HtmlString('<span style="color: var(--danger-600)">' . e($label . ' · ' . __('Already started')) . '</span>');
+                }
+
+                $prefix = match (true) {
+                    $day->isSameDay($today) => __('Today') . ', ',
+                    $day->isSameDay($today->addDay()) => __('Tomorrow') . ', ',
+                    default => '',
+                };
+
+                // Htmlable: a plain string would be parsed as a date again by Group::date()
+                return new HtmlString(e($prefix . $label));
+            })
+            ->getDescriptionFromRecordUsing(fn(Schedule $record) => __(
+                'Approved: :schedules schedules · :people people',
+                $this->approvedOn($record->start->toDateString()),
+            ));
+    }
+
+    /** @var array<string, array{schedules: int, people: int}> */
+    private array $approvedCache = [];
+
+    /** Approved schedules and people on a day, in the types shown (the filter, else the ones they manage). */
+    private function approvedOn(string $date): array
+    {
+        if (! array_key_exists($date, $this->approvedCache)) {
+            $chosen = array_map('intval', $this->getTableFilterState('schedule_type')['values'] ?? []);
+            $types = $chosen !== []
+                ? $chosen
+                : (ScheduleTypeScope::bypasses(Filament::auth()->user()) ? null : static::managedTypes()->pluck('id')->all());
+
+            $this->approvedCache[$date] = AgendaSummary::approvedOn([$date], $types)[$date];
+        }
+
+        return $this->approvedCache[$date];
+    }
+
+    /** The types the user manages (every type when they bypass). */
+    private static function managedTypes(): Collection
+    {
+        $user = Filament::auth()->user();
+
+        return $user
+            ? ScheduleTypeScope::scope(ScheduleType::query(), $user, 'id')->orderBy('name')->get(['id', 'name', 'uses_slots'])
+            : collect();
     }
 }

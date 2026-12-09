@@ -3,13 +3,14 @@
 namespace App\Filament\Resources\Schedules\Tables;
 
 use App\Enums\ScheduleStatus;
+use App\Filament\Actions\ScheduleDecisions;
 use App\Filament\Resources\Schedules\Pages\ViewSchedule;
 use App\Filament\Resources\Schedules\ScheduleResource;
 use App\Filament\Resources\Schedules\Schemas\ScheduleForm;
 use App\Models\Schedule;
 use App\Models\ScheduleType;
+use App\Services\ScheduleSlots;
 use Coolsam\Flatpickr\Forms\Components\Flatpickr;
-use Dom\Text;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Actions\BulkActionGroup;
@@ -47,10 +48,11 @@ class SchedulesTable
             ->columns([
                 TextColumn::make('schedule_type.name')
                     ->extraCellAttributes(['class' => 'flex items-center gap-2'])
+                    // escaped: type names and colours are typed by managers (also from the PWA)
                     ->formatStateUsing(fn($state, Schedule $record) =>
                     '<div class="flex items-center gap-2">
-                    <div class="fi-avatar fi-size-sm fi-user-avatar" style="display:flex;background-color: ' . $record->schedule_type->color . ';"> </div>
-                    <span class="text-sm font-medium ml-1">' . $state . '</span>
+                    <div class="fi-avatar fi-size-sm fi-user-avatar" style="display:flex;background-color: ' . e($record->schedule_type?->color) . ';"> </div>
+                    <span class="text-sm font-medium ml-1">' . e($state) . '</span>
                     </div>')
                     ->label(__('Type'))
                     ->html()
@@ -87,6 +89,18 @@ class SchedulesTable
                 TextColumn::make('status')
                     ->label(__('Status'))
                     ->badge(),
+                // types that use slots: how full the slot is
+                TextColumn::make('slot')
+                    ->label(__('Slot'))
+                    ->state(function (Schedule $record) {
+                        $slot = ScheduleSlots::summary($record);
+
+                        return $slot ? ($slot['capacity'] ? "{$slot['people']}/{$slot['capacity']}" : (string) $slot['people']) : null;
+                    })
+                    ->tooltip(fn(Schedule $record) => ScheduleSlots::summary($record)['comment'] ?? null)
+                    ->icon('heroicon-m-users')
+                    ->placeholder('-')
+                    ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('schedule_users.user.name')
                     ->label(__('Participants'))
                     ->badge()
@@ -140,7 +154,7 @@ class SchedulesTable
                     ->sortable()
                     ->toggleable(isToggledHiddenByDefault: true),
             ])
-            ->modifyQueryUsing(fn(Builder $query) => $query->with(['schedule_users.user']))
+            ->modifyQueryUsing(fn(Builder $query) => $query->with(['schedule_users.user', 'schedule_type', 'slot']))
             ->filters([
                 SelectFilter::make('schedule_type')
                     ->relationship('schedule_type', 'name')
@@ -148,41 +162,46 @@ class SchedulesTable
                     ->searchable()
                     ->multiple()
                     ->columnSpan(2),
+                // days (the time was ignored anyway): what is on between them, so a schedule of several
+                // days counts on each of its days
                 Filter::make('date_range')
                     ->schema([
                         Grid::make(2)
                             ->schema([
-                                DateTimePicker::make('from')
+                                DatePicker::make('from')
                                     ->label(__('From'))
                                     ->native(false)
-                                    ->hoursStep(1) // Intervals of incrementing hours in a time picker
-                                    ->minutesStep(5) // Intervals of minute increment in a time picker
-                                    ->seconds(false) // Enable seconds in a time picker
-                                    ->displayFormat(config('app.date_time_format')),
-                                DateTimePicker::make('end')
-                                    ->label(__('End'))
+                                    ->displayFormat(config('app.date_format')),
+                                DatePicker::make('end')
+                                    ->label(__('Until'))
                                     ->native(false)
-                                    ->hoursStep(1) // Intervals of incrementing hours in a time picker
-                                    ->minutesStep(5) // Intervals of minute increment in a time picker
-                                    ->seconds(false) // Enable seconds in a time picker
-                                    ->displayFormat(config('app.date_time_format')),
+                                    ->displayFormat(config('app.date_format')),
                             ]),
                     ])
                     ->query(function (Builder $query, array $data): Builder {
                         return $query
                             ->when(
-                                $data['from'],
-                                fn(Builder $query, $date): Builder => $query->whereDate('start', '>=', $date),
+                                $data['from'] ?? null,
+                                fn(Builder $query, $date): Builder => $query->whereRaw('DATE(COALESCE(`end`, `start`)) >= ?', [substr($date, 0, 10)]),
                             )
                             ->when(
-                                $data['end'],
-                                fn(Builder $query, $date): Builder => $query->whereDate('start', '<=', $date),
+                                $data['end'] ?? null,
+                                fn(Builder $query, $date): Builder => $query->whereDate('start', '<=', substr($date, 0, 10)),
                             );
+                    })
+                    ->indicateUsing(function (array $data): array {
+                        $format = fn($date) => \Illuminate\Support\Carbon::parse($date)->translatedFormat(config('app.date_format'));
+
+                        return array_values(array_filter([
+                            filled($data['from'] ?? null) ? __('From') . ' ' . $format($data['from']) : null,
+                            filled($data['end'] ?? null) ? __('Until') . ' ' . $format($data['end']) : null,
+                        ]));
                     })
                     ->columnSpan(2),
                 SelectFilter::make('status')
                     ->label(__('Status'))
-                    ->options(ScheduleStatus::class),
+                    ->options(ScheduleStatus::class)
+                    ->multiple(),
                 UserSelectFilter::make('assigned_to')
                     ->label(__('Assigned To'))
                     ->relationship('user', 'name')
@@ -190,6 +209,30 @@ class SchedulesTable
                     ->preload()
                     ->multiple()
                     ->columnSpan(3),
+                // someone's schedules: the ones they own or take part in
+                SelectFilter::make('person')
+                    ->label(__('Person (owner or participant)'))
+                    ->options(fn() => \App\Models\User::query()->orderBy('name')->pluck('name', 'id')->all())
+                    ->searchable()
+                    ->multiple()
+                    ->query(fn(Builder $query, array $data) => $query->when(
+                        $data['values'] ?? [],
+                        fn(Builder $query, array $ids) => $query->where(fn(Builder $people) => $people
+                            ->whereIn('user_id', $ids)
+                            ->orWhereHas('schedule_users', fn(Builder $participant) => $participant->whereIn('user_id', $ids))),
+                    ))
+                    ->columnSpan(2),
+                // a type manager: only the types they look after
+                TernaryFilter::make('managed')
+                    ->label(__('Types I manage'))
+                    ->queries(
+                        true: fn(Builder $query) => \App\Services\ScheduleTypeScope::scope($query, Filament::auth()->user()),
+                        false: fn(Builder $query) => $query->whereNotIn('schedule_type_id', \App\Services\ScheduleTypeScope::managedTypeIds(Filament::auth()->user())),
+                        blank: fn(Builder $query) => $query,
+                    )
+                    ->visible(fn() => ($user = Filament::auth()->user())
+                        && ! \App\Services\ScheduleTypeScope::bypasses($user)
+                        && \App\Services\ScheduleTypeScope::managesAny($user)),
                 TernaryFilter::make('all_day')
                     ->label(__('No time')),
                 TrashedFilter::make(),
@@ -198,29 +241,9 @@ class SchedulesTable
             ->persistFiltersInSession()
             ->recordActions([
                 ViewAction::make(),
-                Action::make('approve')
-                    ->label(__('Approve'))
-                    ->icon('heroicon-o-check')
-                    ->iconButton()
-                    ->requiresConfirmation()
-                    ->color('success')
-                    ->action(function (Schedule $record) {
-                        $record->update([
-                            'status' => ScheduleStatus::Approved,
-                        ]);
-                        $record->schedule_users()->each(function ($participant) {
-                            if ($participant->status === ScheduleStatus::Pending) {
-                                $participant->update([
-                                    'status' => ScheduleStatus::Approved,
-                                ]);
-                            }
-                        });
-                    })
-                    ->visible(
-                        fn(Schedule $record): bool => $record->status === ScheduleStatus::Pending && 
-                        // only on the types the user manages (ScheduleTypeScope)
-                        \App\Services\ScheduleAccess::canApprove(Filament::auth()->user(), $record)
-                    ),
+                // pending, of a type they manage; through Schedule::approve / reject (ScheduleDecisions)
+                ScheduleDecisions::approveAction(),
+                ScheduleDecisions::rejectAction(),
                 Action::make('infolist')->label(__('View'))->url(fn ($record) => ScheduleResource::getUrl('infolist', ['record' => $record,]))->icon('heroicon-o-eye')->iconButton(),
                 EditAction::make()->iconButton(),
             ])
@@ -232,32 +255,8 @@ class SchedulesTable
                     DeleteBulkAction::make()->authorizeIndividualRecords(),
                     ForceDeleteBulkAction::make()->authorizeIndividualRecords(),
                     RestoreBulkAction::make()->authorizeIndividualRecords(),
-                    BulkAction::make('approve')
-                        ->label(__('Approve selected'))
-                        ->icon('heroicon-o-check')
-                        ->requiresConfirmation()
-                        ->action(function (Collection $records) {
-                            $user = Filament::auth()->user();
-
-                            $records->each(function ($record) use ($user) {
-                                // the ones of types the user does not manage are left as they are
-                                if ($record->status === ScheduleStatus::Pending && \App\Services\ScheduleAccess::canApprove($user, $record)) {
-                                    $record->update([
-                                        'status' => ScheduleStatus::Approved,
-                                    ]);
-                                    $record->schedule_users()->each(function ($participant) {
-                                        if ($participant->status === ScheduleStatus::Pending) {
-                                            $participant->update([
-                                                'status' => ScheduleStatus::Approved,
-                                            ]);
-                                        }
-                                    });
-                                }
-                            });
-                        })
-                        ->deselectRecordsAfterCompletion()
-                        ->successNotificationTitle(__('Records approved successfully'))
-                        ->visible(fn(): bool => \App\Services\ScheduleAccess::canApprove(Filament::auth()->user())),
+                    ScheduleDecisions::approveBulkAction(),
+                    ScheduleDecisions::rejectBulkAction(),
                 ]),
             ]);
     }

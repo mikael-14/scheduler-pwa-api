@@ -229,6 +229,27 @@ class ScheduleAccess
     }
 
     /**
+     * From Schedule::saving (first): an approved schedule moved (times, whole day, type) by someone
+     * who may not approve it in its (new) type waits for approval again: the approval was for a
+     * different slot. On every path (API, admin form, calendar modal). Not when the change also
+     * sets the status (that is checked as a status change), nor for tasks or slot hand-overs.
+     */
+    public static function resetApprovalWhenMoved(Schedule $schedule): void
+    {
+        $user = auth()->user();
+
+        if (! $user instanceof User || ! $schedule->exists || static::$handingOver || $schedule->isDirty('status')) {
+            return;
+        }
+
+        if ($schedule->status === ScheduleStatus::Approved
+            && $schedule->isDirty(['start', 'end', 'all_day', 'schedule_type_id'])
+            && ! static::canApprove($user, $schedule)) {
+            $schedule->status = ScheduleStatus::Pending;
+        }
+    }
+
+    /**
      * From Schedule::saving: someone else's schedule moves to another type only if the person
      * may edit it in both (`update_any_schedule` on each, ScheduleTypeScope). Their own moves
      * freely; tasks without a user and slot hand-overs are not limited.
@@ -550,8 +571,9 @@ class ScheduleAccess
             ? User::permission('create_schedule')->pluck('id')->all()
             : [];
 
+        // (Eloquent has no orWhereKey: the key column by name)
         return $users->where(fn(Builder $q) => $q->whereKey($canBook)
-            ->when(filled($currentOwnerId), fn(Builder $q) => $q->orWhereKey((int) $currentOwnerId)));
+            ->when(filled($currentOwnerId), fn(Builder $q) => $q->orWhere($q->getModel()->getQualifiedKeyName(), (int) $currentOwnerId)));
     }
 
     private static function statusProblem(ScheduleStatus $to): string

@@ -49,8 +49,14 @@ class CalendarWidget extends FullCalendarWidget
                 ->label(__('Create Schedule'))
                 // a date click / select opens it too: the same permission as the Create page
                 ->authorize(fn() => Gate::allows('create', Schedule::class))
-                // a slot (shift): its schedule is booked, or joined when someone took it already
-                ->using(fn(array $data) => \App\Services\ScheduleSlots::takeFromForm($data) ?? Schedule::create($data))
+                // a slot (shift): its schedule is booked, or joined when someone took it already.
+                // The participants are saved after the schedule: the primary rule counts them already,
+                // as on the Create page
+                ->using(fn(array $data, $action) => \App\Services\ScheduleSlots::takeFromForm($data)
+                    ?? \App\Services\PrimaryScheduleRule::withCompanions(
+                        static::participantIds($action->getRawData()),
+                        fn() => Schedule::create($data),
+                    ))
                 ->schema([
                     Grid::make(2)
                         ->schema(ScheduleForm::formSchema())
@@ -73,6 +79,11 @@ class CalendarWidget extends FullCalendarWidget
                 ->record(fn(array $arguments) => $this->visibleSchedule($arguments['event'] ?? null))
                 // also reached by drag / resize requests: only who may edit it (SchedulePolicy::update)
                 ->authorize(fn(?Schedule $record) => $record && Gate::allows('update', $record))
+                // as the Edit page: the participants in the form count for the primary rule already
+                ->using(fn(Schedule $record, array $data, $action) => \App\Services\PrimaryScheduleRule::withCompanions(
+                    static::participantIds($action->getRawData()),
+                    fn() => $record->update($data),
+                ))
                 ->schema([
                     Grid::make(2)
                         ->schema(ScheduleForm::formSchema())
@@ -277,6 +288,12 @@ class CalendarWidget extends FullCalendarWidget
     }
 
     /** The schedule behind a calendar event (an id, or FullCalendar's event object), if the user sees it. */
+    /** The people in the modal's participants list (saved after the schedule), from its raw form data. */
+    private static function participantIds(array $rawData): array
+    {
+        return collect($rawData['schedules'] ?? [])->pluck('user_id')->filter()->all();
+    }
+
     private function visibleSchedule(mixed $event): ?Schedule
     {
         $id = is_array($event) ? ($event['id'] ?? null) : $event;

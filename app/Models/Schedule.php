@@ -73,6 +73,8 @@ class Schedule extends Model implements Auditable, HasAllowedFields, HasAllowedF
 
 	protected static function booted(): void
 	{
+		// Moved by someone who may not approve it: approved again only by an approver (before the checks below)
+		static::saving(fn(Schedule $schedule) => \App\Services\ScheduleAccess::resetApprovalWhenMoved($schedule));
 		// Who may set which status, and when (ScheduleAccess::mayChangeStatus), on every path
 		static::saving(fn(Schedule $schedule) => \App\Services\ScheduleAccess::enforceStatusChange($schedule));
 		// Who owns it: booking for / handing over to someone else needs create_any / update_any_schedule
