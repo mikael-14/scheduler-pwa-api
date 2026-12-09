@@ -77,6 +77,15 @@ trait WritesSchedules
             // one by one, not a bulk delete: each removal is audited and the person is told
             $schedule->schedule_users()->whereNotIn('id', array_values($kept))->get()->each->delete();
         }
+
+        // on a slot (shift) with a maximum: everyone on it, on all its schedules (the caller's
+        // transaction undoes the save)
+        $slot = $schedule->schedule_type_slot_id ? $schedule->slot()->first() : null;
+        if ($slot && $slot->capacity !== null && $slot->peopleCount() > $slot->capacity) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'schedule_users' => [__('This slot is full.')],
+            ]);
+        }
     }
 
     protected function forbidden(string $message)

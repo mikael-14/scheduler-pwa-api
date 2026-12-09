@@ -169,6 +169,44 @@ class ScheduleSlotsTest extends TestCase
         $this->assertSame(2, Schedule::count());
     }
 
+    public function test_the_app_books_a_slot_with_the_whole_form(): void
+    {
+        $slot = $this->slot($this->shiftType(), capacity: 2);
+        [$olga, $rui] = [$this->volunteer('Olga'), $this->volunteer('Rui')];
+        Sanctum::actingAs($olga);
+
+        // the slot's times, whatever is sent; participants and description as on any schedule
+        $this->postJson(self::URL, [
+            'schedule_type_id' => $slot->schedule_type_id,
+            'schedule_type_slot_id' => $slot->id,
+            'description' => 'Na banca',
+            'schedule_users' => [['user_id' => $rui->id]],
+        ])->assertOk()->assertJsonPath('data.slot.people', 2);
+
+        $schedule = Schedule::sole();
+        $this->assertSame($olga->id, $schedule->user_id);
+        $this->assertSame($slot->id, $schedule->schedule_type_slot_id);
+        $this->assertTrue($schedule->start->equalTo($slot->start));
+        $this->assertTrue($schedule->end->equalTo($slot->end));
+        $this->assertSame('Na banca', $schedule->description);
+        $this->assertSame(ScheduleStatus::Pending, $schedule->status);
+        $this->assertSame([$rui->id], $schedule->schedule_users()->pluck('user_id')->all());
+
+        // full now: nobody else, nor more participants than it takes
+        $teresa = $this->volunteer('Teresa');
+        Sanctum::actingAs($teresa);
+        $this->postJson(self::URL, ['schedule_type_id' => $slot->schedule_type_id, 'schedule_type_slot_id' => $slot->id])
+            ->assertStatus(422)->assertJsonValidationErrors('schedule_type_slot_id');
+
+        $slot->update(['capacity' => 3]);
+        $this->postJson(self::URL, [
+            'schedule_type_id' => $slot->schedule_type_id,
+            'schedule_type_slot_id' => $slot->id,
+            'schedule_users' => [['user_id' => $this->volunteer('Ana')->id]],
+        ])->assertStatus(422)->assertJsonValidationErrors('schedule_users');
+        $this->assertSame(1, Schedule::count());
+    }
+
     public function test_someone_who_only_joins_does_not_book_a_slot(): void
     {
         $this->take($this->externo(), $this->slot($this->shiftType()))->assertStatus(422);
