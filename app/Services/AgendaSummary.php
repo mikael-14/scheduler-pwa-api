@@ -136,15 +136,17 @@ class AgendaSummary
      * What is already approved on each of these days (approved and completed schedules, as the
      * rest of this class): how many schedules, and how many people on them (each person once a
      * day). For the PWA's approvals screen. $typeIds: only these types (null = every type).
+     * $byType: also the same counts per type, under 'types' keyed by type id (only the types
+     * with something approved that day).
      *
      * @param  list<string>  $dates  "Y-m-d", in any order
      * @param  list<int>|null  $typeIds
-     * @return array<string, array{schedules: int, people: int}>  keyed by date
+     * @return array<string, array{schedules: int, people: int, types?: array<int, array{schedules: int, people: int}>}>  keyed by date
      */
-    public static function approvedOn(array $dates, ?array $typeIds = null): array
+    public static function approvedOn(array $dates, ?array $typeIds = null, bool $byType = false): array
     {
         if ($dates === [] || $typeIds === []) {
-            return array_fill_keys($dates, ['schedules' => 0, 'people' => 0]);
+            return array_fill_keys($dates, ['schedules' => 0, 'people' => 0] + ($byType ? ['types' => []] : []));
         }
 
         $sorted = collect($dates)->sort()->values();
@@ -161,13 +163,25 @@ class AgendaSummary
             $onDay = $schedules->filter(fn(Schedule $schedule) => $schedule->start <= $dayEnd
                 && ($schedule->end ?? $schedule->start) >= $dayStart);
 
-            $rows[$date] = [
-                'schedules' => $onDay->count(),
-                'people' => count(array_unique($onDay->flatMap(fn(Schedule $schedule) => static::people($schedule))->all())),
-            ];
+            $rows[$date] = static::approvedCounts($onDay);
+
+            if ($byType) {
+                $rows[$date]['types'] = $onDay->groupBy('schedule_type_id')
+                    ->map(fn(Collection $ofType) => static::approvedCounts($ofType))
+                    ->all();
+            }
         }
 
         return $rows;
+    }
+
+    /** @return array{schedules: int, people: int} */
+    private static function approvedCounts(Collection $schedules): array
+    {
+        return [
+            'schedules' => $schedules->count(),
+            'people' => count(array_unique($schedules->flatMap(fn(Schedule $schedule) => static::people($schedule))->all())),
+        ];
     }
 
     public static function primaryType(): ?ScheduleType

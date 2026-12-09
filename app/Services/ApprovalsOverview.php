@@ -8,6 +8,7 @@ use App\Models\ScheduleType;
 use App\Models\ScheduleTypeSlot;
 use App\Models\User;
 use Carbon\CarbonImmutable;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Collection;
 
 /**
@@ -55,7 +56,9 @@ class ApprovalsOverview
 
         // the counts: the chosen types, else every type they manage (null = all, types or not)
         $countTypes = $chosen ?? (ScheduleTypeScope::bypasses($user) ? null : $types->pluck('id')->all());
-        $approved = AgendaSummary::approvedOn($dates->all(), $countTypes);
+        $approved = AgendaSummary::approvedOn($dates->all(), $countTypes, byType: true);
+        // the types the screen shows, each on its own line under every day
+        $shown = $types->when($chosen !== null, fn($list) => $list->whereIn('id', $chosen))->pluck('id');
         $slots = static::slots($dates->all(), $types->where('uses_slots', true)
             ->when($chosen !== null, fn($list) => $list->whereIn('id', $chosen))
             ->pluck('id')->all());
@@ -67,7 +70,12 @@ class ApprovalsOverview
             'past' => $past->map(fn(Schedule $schedule) => static::item($schedule, $user))->values()->all(),
             'days' => $dates->map(fn(string $date) => [
                 'date' => $date,
-                'approved' => $approved[$date],
+                'approved' => Arr::only($approved[$date], ['schedules', 'people']),
+                // per shown type, what is approved (zeros included: an uncovered type shows)
+                'approved_by_type' => $shown->map(fn(int $id) => [
+                    'type_id' => $id,
+                    ...($approved[$date]['types'][$id] ?? ['schedules' => 0, 'people' => 0]),
+                ])->values()->all(),
                 'pending' => ($byDay[$date] ?? collect())->map(fn(Schedule $schedule) => static::item($schedule, $user))->values()->all(),
                 'slots' => $slots[$date] ?? [],
             ])->all(),

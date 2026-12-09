@@ -120,10 +120,16 @@ class ApprovalsOverviewTest extends TestCase
         $this->assertSame(['Kitchen', 'Walks'], array_column($all['types'], 'name'));
         $this->assertCount(2, $all['days'][1]['pending']);
         $this->assertSame(1, $all['days'][1]['approved']['schedules']);
+        // per type, in the types' order, zeros included
+        $this->assertSame([
+            ['type_id' => $kitchen->id, 'schedules' => 1, 'people' => 1],
+            ['type_id' => $walks->id, 'schedules' => 0, 'people' => 0],
+        ], $all['days'][1]['approved_by_type']);
 
         $only = $this->getJson(self::URL . '?types[]=' . $walks->id)->assertOk()->json('data');
         $this->assertSame([$inWalks->id], array_column($only['days'][1]['pending'], 'id'));
         $this->assertSame(0, $only['days'][1]['approved']['schedules']);
+        $this->assertSame([$walks->id], array_column($only['days'][1]['approved_by_type'], 'type_id'));
         // the badge still counts everything
         $this->assertSame(2, $only['pending_total']);
 
