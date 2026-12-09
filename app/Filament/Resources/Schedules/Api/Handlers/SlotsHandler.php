@@ -21,9 +21,10 @@ class SlotsHandler extends ApprovedHandler
      * Slots of a schedule type
      *
      * For types that use slots (shifts, `uses_slots`): the slots that have not ended, earliest
-     * first, each with its comment, how many people it has (`people`) and takes (`capacity`,
-     * null = no limit), whether it is `full`, the signed-in user is on it (`mine`), its schedule
-     * (`schedule_id`, null until someone takes it) and why it can't be taken (`problem`, or null).
+     * first, each with its comment, how many people are booked on it (`people`, all its
+     * schedules) and it takes (`capacity`, null = no limit), whether it is `full`, the signed-in
+     * user is on it (`mine`) with their schedule (`schedule_id`, null when not on it) and why
+     * they can't book it (`problem`, or null).
      *
      * @param Request $request
      * @return \Illuminate\Http\JsonResponse

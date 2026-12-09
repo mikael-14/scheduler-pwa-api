@@ -164,6 +164,23 @@ class ScheduleRulesValidator
             return;
         }
 
+        // booked on it or moved onto it: once per person, and within the slot's maximum of people
+        if ((! $schedule->exists || $schedule->isDirty('schedule_type_slot_id'))
+            && in_array($schedule->status, [\App\Enums\ScheduleStatus::Pending, \App\Enums\ScheduleStatus::Approved], true)) {
+            if (ScheduleSlots::scheduleOf($schedule->user_id, $slot->id, $schedule)) {
+                $errors['schedule_type_slot_id'][] = __('This person is already on this slot.');
+
+                return;
+            }
+
+            $room = $slot->roomLeft($schedule);
+            if ($room !== null && \App\Models\ScheduleTypeSlot::peopleOn($schedule) > $room) {
+                $errors['schedule_type_slot_id'][] = __('This slot is full.');
+
+                return;
+            }
+        }
+
         if ($schedule->all_day || ! $end || ! $start->equalTo($slot->start) || ! $end->equalTo($slot->end)) {
             $errors['start'][] = __('A schedule of :type keeps the times of its slot.', ['type' => $rules->type->name]);
         }

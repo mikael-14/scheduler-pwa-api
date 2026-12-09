@@ -6,7 +6,6 @@ use App\Enums\ScheduleStatus;
 use App\Models\Schedule;
 use App\Services\ScheduleTypeScope;
 use App\Models\ScheduleTypeSlot;
-use App\Models\ScheduleUser;
 use App\Models\User;
 use Filament\Notifications\Notification;
 use Filament\Support\Exceptions\Halt;
@@ -17,28 +16,25 @@ use Illuminate\Validation\ValidationException;
  * Shift slots: a schedule type with `uses_slots` offers fixed times (ScheduleTypeSlot) that
  * people pick instead of choosing their own hours, from the PWA and the admin panel.
  *
- * - One schedule per slot: the first person to take it creates it (and owns it), the next ones
- *   join it as participants. Approval, the primary rule and the notifications are the usual ones.
- * - A slot may take a maximum of people (owner included); a full slot can't be taken or joined.
- * - Its owner leaving hands it to the next person on it, so a shift is not cancelled for everyone.
+ * - A slot is only a fixed time: each person books their own schedule on it, approved or
+ *   rejected one by one like any other. Someone may book several slots and move between them.
+ * - A slot may take a maximum of people: everyone on its schedules going on (pending or
+ *   approved), owners and participants. A full slot can't be booked, joined or moved onto.
+ * - A person is on a slot once (ScheduleRulesValidator).
  */
 class ScheduleSlots
 {
-    /** Take a place on the slot: its schedule is created, or joined. */
-    public static function take(User $user, ScheduleTypeSlot $slot): Schedule
+    /**
+     * Book the slot for the person: a new schedule of theirs, pending unless $attributes says
+     * otherwise (status, description, internal note: checked on save as everywhere).
+     */
+    public static function take(User $user, ScheduleTypeSlot $slot, array $attributes = []): Schedule
     {
-        return DB::transaction(function () use ($user, $slot) {
-            // one at a time per slot: two people taking it at once must not make two schedules
+        return DB::transaction(function () use ($user, $slot, $attributes) {
+            // one at a time per slot: two people taking the last place at once
             $slot = ScheduleTypeSlot::query()->whereKey($slot->getKey())->lockForUpdate()->firstOrFail();
-            $schedule = $slot->activeSchedule()?->load('schedule_users');
 
-            static::fail(static::problem($user, $slot, $schedule));
-
-            if ($schedule) {
-                ScheduleParticipation::join($user, $schedule);
-
-                return $schedule;
-            }
+            static::fail(static::problem($user, $slot));
 
             $schedule = new Schedule([
                 'schedule_type_id' => $slot->schedule_type_id,
@@ -46,9 +42,15 @@ class ScheduleSlots
                 'start' => $slot->start,
                 'end' => $slot->end,
                 'all_day' => false,
+                ...array_filter(
+                    \Illuminate\Support\Arr::only($attributes, ['description', 'internal_note']),
+                    fn($value) => filled($value),
+                ),
             ]);
             $schedule->user_id = $user->id;
-            $schedule->status = ScheduleStatus::Pending;
+            $schedule->status = filled($attributes['status'] ?? null)
+                ? ($attributes['status'] instanceof ScheduleStatus ? $attributes['status'] : ScheduleStatus::from($attributes['status']))
+                : ScheduleStatus::Pending;
             $schedule->save();
 
             return $schedule;
@@ -74,18 +76,49 @@ class ScheduleSlots
             $owner = User::find($data['user_id']) ?? $actor;
         }
 
-        $schedule = static::take($owner, $slot);
-
-        // a new booking keeps what was written in the form
-        if ($schedule->wasRecentlyCreated && filled($data['description'] ?? null)) {
-            $schedule->update(['description' => $data['description']]);
-        }
-
-        return $schedule;
+        return static::take($owner, $slot, $data);
     }
 
-    /** Why the person can't take the slot, or null when they can. */
-    public static function problem(User $user, ScheduleTypeSlot $slot, ?Schedule $schedule = null): ?string
+    /**
+     * The person's schedule going on that has them on the slot, as its owner or a participant
+     * who did not cancel (other than $except), or null.
+     */
+    public static function scheduleOf(mixed $userId, mixed $slotId, ?Schedule $except = null): ?Schedule
+    {
+        if (! filled($userId) || ! filled($slotId)) {
+            return null;
+        }
+
+        return Schedule::query()
+            ->where('schedule_type_slot_id', $slotId)
+            ->whereIn('status', [ScheduleStatus::Pending, ScheduleStatus::Approved])
+            ->when($except?->exists, fn($query) => $query->whereKeyNot($except->getKey()))
+            ->where(fn($query) => $query
+                ->where('user_id', $userId)
+                ->orWhereHas('schedule_users', fn($participants) => $participants
+                    ->where('user_id', $userId)
+                    ->whereNotIn('status', [ScheduleStatus::Rejected, ScheduleStatus::Cancelled])))
+            ->latest('id')
+            ->first();
+    }
+
+    /**
+     * Admin panel edit (Edit page, calendar modal): a schedule on a type with slots takes the
+     * times of the slot picked in the form (the hours are not in the form then).
+     */
+    public static function withSlotTimes(array $data): array
+    {
+        $slot = filled($data['schedule_type_slot_id'] ?? null) ? ScheduleTypeSlot::find($data['schedule_type_slot_id']) : null;
+
+        if (! $slot || ! ScheduleTypeRules::for($data['schedule_type_id'] ?? $slot->schedule_type_id)?->usesSlots()) {
+            return $data;
+        }
+
+        return ['start' => $slot->start, 'end' => $slot->end, 'all_day' => false] + $data;
+    }
+
+    /** Why the person can't book the slot, or null when they can. */
+    public static function problem(User $user, ScheduleTypeSlot $slot): ?string
     {
         $type = $slot->schedule_type;
 
@@ -97,56 +130,15 @@ class ScheduleSlots
             return __('This slot has already started.');
         }
 
-        if ($schedule && ($schedule->user_id === $user->id || ScheduleAccess::participation($user, $schedule))) {
+        if (static::scheduleOf($user->id, $slot->id)) {
             return __('You are already on this slot.');
         }
 
-        if ($slot->isFull($schedule)) {
+        if ($slot->isFull()) {
             return __('This slot is full.');
         }
 
-        if (! $schedule) {
-            return $user->can('create_schedule') ? null : __('This action is unauthorized.');
-        }
-
-        return ScheduleAccess::canJoin($user, $schedule) ? null : __('You cannot join this schedule.');
-    }
-
-    /**
-     * The owner leaves their slot schedule: the person who joined first becomes its owner, and the
-     * one leaving stays on it as cancelled (the others are told they left). Never someone who only
-     * goes on approved schedules of the primary type (ScheduleAccess::approvedOnly, e.g. an
-     * Externo): they do not book, so they do not own one either. Nobody else on it who may take it:
-     * the schedule is cancelled.
-     */
-    public static function ownerLeaves(User $user, Schedule $schedule): void
-    {
-        DB::transaction(function () use ($user, $schedule) {
-            $next = $schedule->schedule_users()
-                ->with('user')
-                ->whereIn('status', [ScheduleStatus::Pending, ScheduleStatus::Approved])
-                ->orderBy('created_at')
-                ->orderBy('id')
-                ->get()
-                ->first(fn(ScheduleUser $participant) => $participant->user
-                    && ! ScheduleAccess::approvedOnly($participant->user, $schedule));
-
-            if (! $next) {
-                $schedule->update(['status' => ScheduleStatus::Cancelled]);
-
-                return;
-            }
-
-            // their participation makes way (Schedule::updated); the primary rule checks it again
-            ScheduleAccess::handingOver(fn() => $schedule->update(['user_id' => $next->user_id]));
-
-            $left = ScheduleUser::withoutEvents(fn() => ScheduleUser::create([
-                'schedule_id' => $schedule->id,
-                'user_id' => $user->id,
-                'status' => $schedule->fresh()->status,
-            ]));
-            $left->delete(); // cancelled, like leaving: told to the others
-        });
+        return $user->can('create_schedule') ? null : __('This action is unauthorized.');
     }
 
     /**
@@ -167,15 +159,14 @@ class ScheduleSlots
             ->with('schedule_users')
             ->whereIn('schedule_type_slot_id', $slots->pluck('id'))
             ->whereIn('status', [ScheduleStatus::Pending, ScheduleStatus::Approved])
-            ->orderByDesc('id')
             ->get()
-            ->unique('schedule_type_slot_id')
-            ->keyBy('schedule_type_slot_id');
+            ->groupBy('schedule_type_slot_id');
 
         return $slots->map(function (ScheduleTypeSlot $slot) use ($user, $schedules) {
-            $schedule = $schedules->get($slot->id);
-            $people = $schedule ? ScheduleTypeSlot::peopleOn($schedule) : 0;
-            $mine = $schedule && ($schedule->user_id === $user->id
+            $onSlot = $schedules->get($slot->id, collect());
+            $people = $onSlot->sum(fn(Schedule $schedule) => ScheduleTypeSlot::peopleOn($schedule));
+            // the user's own schedule on it (theirs, or one they joined)
+            $mine = $onSlot->first(fn(Schedule $schedule) => $schedule->user_id === $user->id
                 || $schedule->schedule_users->contains(fn($participant) => $participant->user_id === $user->id
                     && in_array($participant->status, [ScheduleStatus::Pending, ScheduleStatus::Approved], true)));
 
@@ -187,10 +178,11 @@ class ScheduleSlots
                 'capacity' => $slot->capacity,
                 'people' => $people,
                 'full' => $slot->capacity !== null && $people >= $slot->capacity,
-                'schedule_id' => $schedule?->id,
-                'mine' => $mine,
-                // why it can't be taken (null = it can)
-                'problem' => $mine ? null : static::problem($user, $slot, $schedule),
+                // the user's schedule on it, if they are on it
+                'schedule_id' => $mine?->id,
+                'mine' => $mine !== null,
+                // why it can't be booked (null = it can)
+                'problem' => $mine ? null : static::problem($user, $slot),
             ];
         })->values()->all();
     }
@@ -210,7 +202,8 @@ class ScheduleSlots
             'id' => $slot->id,
             'comment' => $slot->comment,
             'capacity' => $slot->capacity,
-            'people' => ScheduleTypeSlot::peopleOn($schedule),
+            // everyone booked on the slot, on all its schedules
+            'people' => $slot->peopleCount(),
         ];
     }
 

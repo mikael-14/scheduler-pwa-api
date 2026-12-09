@@ -122,7 +122,7 @@ class ScheduleTypeForm
                     ->columnSpanFull(),
                 // Shifts: people pick one of these instead of their own hours (ScheduleSlots)
                 Section::make(__('Slots'))
-                    ->description(__('Fixed times people pick, like shifts. The first person to pick a slot books it; the next ones join that schedule.'))
+                    ->description(__('Fixed times people pick, like shifts. Each person books their own schedule on a slot, approved like any other.'))
                     ->schema([
                         Toggle::make('uses_slots')
                             ->label(__('Members pick a slot'))

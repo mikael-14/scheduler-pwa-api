@@ -132,8 +132,8 @@ class ApprovalsOverview
     }
 
     /**
-     * Every slot of these types on these days, each with its schedule (pending or approved) and
-     * how many people it has.
+     * Every slot of these types on these days, with how many people are booked on it (all its
+     * schedules going on) and whether someone on it is approved yet.
      *
      * @return array<string, list<array<string, mixed>>>  keyed by date
      */
@@ -153,19 +153,17 @@ class ApprovalsOverview
             ->get()
             ->filter(fn(ScheduleTypeSlot $slot) => in_array($slot->start->toDateString(), $dates, true));
 
-        // the live schedule of each slot (the newest pending or approved one, as ScheduleSlots)
+        // the schedules going on of each slot: each person books their own
         $schedules = Schedule::query()
             ->with('schedule_users')
             ->whereIn('schedule_type_slot_id', $slots->pluck('id'))
             ->whereIn('status', [ScheduleStatus::Pending, ScheduleStatus::Approved])
-            ->orderByDesc('id')
             ->get()
-            ->unique('schedule_type_slot_id')
-            ->keyBy('schedule_type_slot_id');
+            ->groupBy('schedule_type_slot_id');
 
         return $slots->groupBy(fn(ScheduleTypeSlot $slot) => $slot->start->toDateString())
             ->map(fn(Collection $day) => $day->map(function (ScheduleTypeSlot $slot) use ($schedules) {
-                $schedule = $schedules->get($slot->id);
+                $onSlot = $schedules->get($slot->id, collect());
 
                 return [
                     'id' => $slot->id,
@@ -173,10 +171,13 @@ class ApprovalsOverview
                     'end' => $slot->end,
                     'comment' => $slot->comment,
                     'capacity' => $slot->capacity,
-                    'people' => $schedule ? ScheduleTypeSlot::peopleOn($schedule) : 0,
-                    // null: nobody took it yet
-                    'status' => $schedule?->status,
-                    'schedule_id' => $schedule?->id,
+                    'people' => $onSlot->sum(fn(Schedule $schedule) => ScheduleTypeSlot::peopleOn($schedule)),
+                    // approved when someone is approved on it, pending when only waiting; null: nobody yet
+                    'status' => $onSlot->contains('status', ScheduleStatus::Approved)
+                        ? ScheduleStatus::Approved
+                        : ($onSlot->isNotEmpty() ? ScheduleStatus::Pending : null),
+                    // a link only when it has a single schedule
+                    'schedule_id' => $onSlot->count() === 1 ? $onSlot->first()->id : null,
                     'schedule_type' => $slot->schedule_type?->only(['id', 'name', 'color']),
                 ];
             })->values()->all())

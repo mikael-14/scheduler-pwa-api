@@ -41,6 +41,8 @@ class UpdateHandler extends ApprovedHandler
      * Only the owner (or someone with `update_any_schedule`) can change a schedule, until it starts.
      * After that only `description` (and staff's `internal_note`) may be sent, while it is pending or
      * approved; it keeps its status. `update_past_schedule` lifts the start limit.
+     * Types with slots: `schedule_type_slot_id` moves it to another slot of its type, with that
+     * slot's times (not onto a full slot, nor one the owner is already on).
      * Changing the slot of an approved schedule sends it back to `pending` unless the caller can approve.
      *
      * @param Request $request
@@ -70,8 +72,18 @@ class UpdateHandler extends ApprovedHandler
                 : $this->forbidden(__('You can only change your own schedules.'));
         }
 
+        // moved to another slot (shift): the slot's times (checked on save: same type, room, once per person)
+        $slot = $request->filled('schedule_type_slot_id')
+            ? \App\Models\ScheduleTypeSlot::find($request->input('schedule_type_slot_id'))
+            : null;
+        if ($slot) {
+            $request->merge(['start' => $slot->start->toIso8601String(), 'end' => $slot->end->toIso8601String(), 'all_day' => false]);
+        }
+
         // a description-only change is validated as a partial one, also through PUT
-        $data = $request->validate($this->scheduleRules($this->partial || $descriptionOnly));
+        $data = $request->validate($this->scheduleRules($this->partial || $descriptionOnly) + [
+            'schedule_type_slot_id' => 'sometimes|nullable|integer|exists:schedule_type_slots,id',
+        ]);
         // staff of the schedule's type (ScheduleTypeScope); moving it to another type is checked on save
         $staff = ScheduleAccess::isStaff($actor, $schedule);
         $mayHandOver = ScheduleAccess::maySetOwner($actor, $schedule);
@@ -80,6 +92,9 @@ class UpdateHandler extends ApprovedHandler
             $originalStatus = $schedule->status;
 
             $schedule->fill(Arr::only($data, ['start', 'end', 'all_day', 'description', 'schedule_type_id']));
+            if (! empty($data['schedule_type_slot_id'])) {
+                $schedule->schedule_type_slot_id = (int) $data['schedule_type_slot_id'];
+            }
 
             if (array_key_exists('user_id', $data) && $data['user_id'] && $mayHandOver) {
                 $schedule->user_id = (int) $data['user_id'];

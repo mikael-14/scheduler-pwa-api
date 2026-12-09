@@ -28,9 +28,9 @@ class TakeSlotHandler extends ApprovedHandler
     /**
      * Take a slot
      *
-     * A place on a slot (shift): the first person creates its schedule (pending, as usual), the
-     * next ones join it. A full slot, one that started, or one the user is already on gives 422
-     * with the reason in `errors.slot`. Returns the schedule.
+     * Books the slot (shift) for the signed-in user: a schedule of their own on its times,
+     * pending, decided like any other. A full slot, one that started, or one the user is already
+     * on gives 422 with the reason in `errors.slot`. Returns the new schedule.
      *
      * @param Request $request
      * @return \Illuminate\Http\JsonResponse

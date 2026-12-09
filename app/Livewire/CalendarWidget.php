@@ -52,11 +52,10 @@ class CalendarWidget extends FullCalendarWidget
                 // a slot (shift): its schedule is booked, or joined when someone took it already.
                 // The participants are saved after the schedule: the primary rule counts them already,
                 // as on the Create page
-                ->using(fn(array $data, $action) => \App\Services\ScheduleSlots::takeFromForm($data)
-                    ?? \App\Services\PrimaryScheduleRule::withCompanions(
-                        static::participantIds($action->getRawData()),
-                        fn() => Schedule::create($data),
-                    ))
+                ->using(fn(array $data, $action) => \App\Services\PrimaryScheduleRule::withCompanions(
+                    static::participantIds($action->getRawData()),
+                    fn() => \App\Services\ScheduleSlots::takeFromForm($data) ?? Schedule::create($data),
+                ))
                 ->schema([
                     Grid::make(2)
                         ->schema(ScheduleForm::formSchema())
@@ -85,7 +84,8 @@ class CalendarWidget extends FullCalendarWidget
                 // as the Edit page: the participants in the form count for the primary rule already
                 ->using(fn(Schedule $record, array $data, $action) => \App\Services\PrimaryScheduleRule::withCompanions(
                     static::participantIds($action->getRawData()),
-                    fn() => $record->update($data),
+                    // on a type with slots the hours are not in the form: the picked slot's times
+                    fn() => $record->update(\App\Services\ScheduleSlots::withSlotTimes($data)),
                 ))
                 ->schema([
                     Grid::make(2)

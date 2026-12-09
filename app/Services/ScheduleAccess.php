@@ -29,21 +29,6 @@ use Illuminate\Validation\ValidationException;
  */
 class ScheduleAccess
 {
-    /** A slot schedule passing to its next person as its owner leaves (ScheduleSlots::ownerLeaves). */
-    private static bool $handingOver = false;
-
-    /** Runs a change of owner that the rules allow on their own (not the person's permissions). */
-    public static function handingOver(callable $change): mixed
-    {
-        static::$handingOver = true;
-
-        try {
-            return $change();
-        } finally {
-            static::$handingOver = false;
-        }
-    }
-
     /**
      * Approvers and admins: may read internal notes and touch other people's schedules. With a
      * schedule, of its type; without, of at least one type.
@@ -70,7 +55,7 @@ class ScheduleAccess
     {
         $user = auth()->user();
 
-        if (! $user instanceof User || static::$handingOver || ! $schedule->isDirty('internal_note')) {
+        if (! $user instanceof User || ! $schedule->isDirty('internal_note')) {
             return;
         }
 
@@ -201,13 +186,13 @@ class ScheduleAccess
     /**
      * From Schedule::saving: once a schedule started, its times, type and owner only change with
      * `update_past_schedule`, and its status only by approvers / admins (not shown, ...), on every
-     * path (API, admin form, calendar drag). Tasks without a user and slot hand-overs are not limited.
+     * path (API, admin form, calendar drag). Tasks without a user are not limited.
      */
     public static function enforceStartLock(Schedule $schedule): void
     {
         $user = auth()->user();
 
-        if (! $user instanceof User || ! $schedule->exists || static::$handingOver) {
+        if (! $user instanceof User || ! $schedule->exists) {
             return;
         }
 
@@ -232,18 +217,18 @@ class ScheduleAccess
      * From Schedule::saving (first): an approved schedule moved (times, whole day, type) by someone
      * who may not approve it in its (new) type waits for approval again: the approval was for a
      * different slot. On every path (API, admin form, calendar modal). Not when the change also
-     * sets the status (that is checked as a status change), nor for tasks or slot hand-overs.
+     * sets the status (that is checked as a status change), nor for tasks.
      */
     public static function resetApprovalWhenMoved(Schedule $schedule): void
     {
         $user = auth()->user();
 
-        if (! $user instanceof User || ! $schedule->exists || static::$handingOver || $schedule->isDirty('status')) {
+        if (! $user instanceof User || ! $schedule->exists || $schedule->isDirty('status')) {
             return;
         }
 
         if ($schedule->status === ScheduleStatus::Approved
-            && $schedule->isDirty(['start', 'end', 'all_day', 'schedule_type_id'])
+            && $schedule->isDirty(['start', 'end', 'all_day', 'schedule_type_id', 'schedule_type_slot_id'])
             && ! static::canApprove($user, $schedule)) {
             $schedule->status = ScheduleStatus::Pending;
         }
@@ -252,13 +237,13 @@ class ScheduleAccess
     /**
      * From Schedule::saving: someone else's schedule moves to another type only if the person
      * may edit it in both (`update_any_schedule` on each, ScheduleTypeScope). Their own moves
-     * freely; tasks without a user and slot hand-overs are not limited.
+     * freely; tasks without a user are not limited.
      */
     public static function enforceTypeScope(Schedule $schedule): void
     {
         $user = auth()->user();
 
-        if (! $user instanceof User || ! $schedule->exists || static::$handingOver || ! $schedule->isDirty('schedule_type_id')) {
+        if (! $user instanceof User || ! $schedule->exists || ! $schedule->isDirty('schedule_type_id')) {
             return;
         }
 
@@ -289,11 +274,12 @@ class ScheduleAccess
             && ! static::participation($user, $schedule)
             // joining again after cancelling: like cancelling, only before it starts
             && (! static::cancelledParticipation($user, $schedule) || ! static::hasStarted($schedule))
-            // a slot (shift) with a maximum of people: not when it is full
-            && ! static::slotIsFull($schedule);
+            // a slot (shift): not when it is full, nor for someone already on it
+            && ! static::slotIsFull($schedule)
+            && ! ($schedule->schedule_type_slot_id && ScheduleSlots::scheduleOf($user->id, $schedule->schedule_type_slot_id, $schedule));
     }
 
-    /** Booked on a slot (shift) that has as many people as it takes. */
+    /** Booked on a slot (shift) that has as many people as it takes, on all its schedules. */
     public static function slotIsFull(Schedule $schedule): bool
     {
         if (! $schedule->schedule_type_slot_id) {
@@ -302,21 +288,7 @@ class ScheduleAccess
 
         $slot = $schedule->relationLoaded('slot') ? $schedule->slot : $schedule->slot()->first();
 
-        return $slot !== null && $slot->isFull($schedule);
-    }
-
-    /**
-     * The owner of a slot (shift) schedule with other people on it leaves instead of cancelling it
-     * for everyone: it is handed to the next person (ScheduleSlots::ownerLeaves).
-     */
-    public static function canLeaveAsOwner(User $user, Schedule $schedule): bool
-    {
-        return $schedule->schedule_type_slot_id !== null
-            && $schedule->user_id === $user->id
-            && $user->can('cancel_participation_schedule')
-            && in_array($schedule->status, [ScheduleStatus::Pending, ScheduleStatus::Approved], true)
-            && ! static::hasStarted($schedule)
-            && $schedule->schedule_users()->whereIn('status', [ScheduleStatus::Pending, ScheduleStatus::Approved])->exists();
+        return $slot !== null && $slot->isFull();
     }
 
     /**
@@ -325,10 +297,6 @@ class ScheduleAccess
      */
     public static function canLeave(User $user, Schedule $schedule): bool
     {
-        if (static::canLeaveAsOwner($user, $schedule)) {
-            return true;
-        }
-
         $participation = static::participation($user, $schedule);
 
         return $user->can('cancel_participation_schedule')
@@ -517,7 +485,7 @@ class ScheduleAccess
     {
         $user = auth()->user();
 
-        if (! $user instanceof User || static::$handingOver) {
+        if (! $user instanceof User) {
             return;
         }
 
@@ -541,7 +509,7 @@ class ScheduleAccess
     /**
      * A primary schedule is never owned by someone who only goes on approved ones (approvedOnly,
      * e.g. an Externo): an admin does not book one for them, hand one over to them, or move theirs
-     * into the primary type. (Slot schedules: ScheduleSlots::ownerLeaves skips them.)
+     * into the primary type.
      */
     private static function enforceOwnerCanBook(Schedule $schedule): void
     {

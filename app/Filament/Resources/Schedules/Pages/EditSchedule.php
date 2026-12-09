@@ -27,6 +27,12 @@ class EditSchedule extends EditRecord
         return $data;
     }
 
+    /** On a type with slots the hours are not in the form: the picked slot's times. */
+    protected function mutateFormDataBeforeSave(array $data): array
+    {
+        return \App\Services\ScheduleSlots::withSlotTimes($data);
+    }
+
     /** The participants in the form are saved after the schedule; the primary rule counts them already. */
     protected function handleRecordUpdate(Model $record, array $data): Model
     {

@@ -62,15 +62,19 @@ class ScheduleForm
                     ->live()
                     ->searchable()
                     ->preload(true),
-                // Types with slots (shifts): pick one of its slots instead of the hours. Taken through
-                // ScheduleSlots (CreateSchedule, the calendar's create modal): an existing schedule of
-                // that slot is joined instead of booking a second one. Fixed once booked.
+                // Types with slots (shifts): pick one of its slots instead of the hours; the rest of the
+                // form is the same, each person with their own schedule. New: booked through
+                // ScheduleSlots (CreateSchedule, the calendar's create modal). Edit: moved to another
+                // slot, with its times (ScheduleSlots::withSlotTimes).
                 Select::make('schedule_type_slot_id')
                     ->label(__('Slot'))
                     ->visible(fn(Get $get) => self::usesSlots($get))
-                    ->disabled(fn($record) => $record instanceof \App\Models\Schedule && $record->exists)
-                    ->dehydrated(fn($record) => ! ($record instanceof \App\Models\Schedule && $record->exists))
+                    ->disabled(fn($record) => self::onlyDescription($record))
+                    ->live()
                     ->options(fn(Get $get, $record) => self::slotOptions($get('schedule_type_id'), $record))
+                    // a full slot can't be picked (its own stays); the save checks it again (ScheduleRulesValidator)
+                    ->disableOptionWhen(fn($value, $record) => ! (self::isExisting($record) && (int) $value === (int) $record->schedule_type_slot_id)
+                        && (bool) \App\Models\ScheduleTypeSlot::find($value)?->isFull())
                     ->allowHtml()
                     ->native(false)
                     ->required()
@@ -156,8 +160,8 @@ class ScheduleForm
                     ->disabled(fn($record) => self::onlyDescription($record) && ! ScheduleAccess::canApprove(Filament::auth()->user(), $record instanceof \App\Models\Schedule ? $record : null))
                     ->columnSpanFull(),
                 Repeater::make('schedules')
-                    // a new slot booking: the others take the slot themselves
-                    ->hidden(fn(Get $get, $record) => self::usesSlots($get) && ! ($record instanceof \App\Models\Schedule && $record->exists))
+                    // a slot's maximum of people counts everyone on it, this schedule's owner too
+                    ->maxItems(fn(Get $get, $record) => self::slotRoom($get, $record))
                     ->defaultItems(0)
                     ->relationship('schedule_users') // Use the new hasMany relationship to the pivot model
                     ->reorderable(false)
@@ -251,6 +255,27 @@ class ScheduleForm
     private static function usesSlots(Get $get): bool
     {
         return self::rules($get)?->usesSlots() ?? false;
+    }
+
+    private static function isExisting(mixed $record): bool
+    {
+        return $record instanceof \App\Models\Schedule && $record->exists;
+    }
+
+    /**
+     * How many participants this schedule may have on the picked slot: the places the other
+     * schedules on it leave, less its owner (null = no limit).
+     */
+    private static function slotRoom(Get $get, mixed $record): ?int
+    {
+        if (! self::usesSlots($get) || ! filled($get('schedule_type_slot_id'))) {
+            return null;
+        }
+
+        $room = \App\Models\ScheduleTypeSlot::find($get('schedule_type_slot_id'))
+            ?->roomLeft(self::isExisting($record) ? $record : null);
+
+        return $room === null ? null : max(0, $room - 1);
     }
 
     /** The slots of the type still to come (plus the schedule's own), with people and comment. */

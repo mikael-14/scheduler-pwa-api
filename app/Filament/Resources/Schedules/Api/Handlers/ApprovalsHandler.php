@@ -24,8 +24,9 @@ class ApprovalsHandler extends ApprovedHandler
      * `past` (pending schedules that already started), then `days`: today and the next 13 days,
      * always, plus any later day with something pending. Each day has `approved` (how many
      * approved schedules and people it already has), its `pending` schedules (as GET /pending)
-     * and, for types that use slots, its `slots` with their `status` (null = nobody yet),
-     * `people` and `capacity`. `types`: what the screen can filter on; `types[]` narrows the
+     * and, for types that use slots, its `slots` with their `status` (approved when someone on
+     * it is, pending when only waiting, null = nobody yet), `people` (all its schedules),
+     * `capacity` and `schedule_id` (only when it has a single schedule). `types`: what the screen can filter on; `types[]` narrows the
      * answer to some of them. `pending_total`: everything pending, whatever the filter.
      *
      * @param Request $request

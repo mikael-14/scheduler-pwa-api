@@ -10,7 +10,7 @@ use OwenIt\Auditing\Contracts\Auditable;
 
 /**
  * A fixed time of a schedule type that uses slots (shifts): people pick it instead of choosing
- * their own hours. The first one creates its schedule, the next ones join it (ScheduleSlots).
+ * their own hours. Each person books their own schedule on it, decided as any other (ScheduleSlots).
  *
  * @property int $id
  * @property int $schedule_type_id
@@ -52,26 +52,32 @@ class ScheduleTypeSlot extends Model implements Auditable
         return $this->hasMany(Schedule::class);
     }
 
-    /** Its schedule while it is on (pending or approved): there is at most one. */
-    public function activeSchedule(): ?Schedule
+    /** Its schedules going on (pending or approved): each person books their own. */
+    public function activeSchedules()
     {
-        return $this->schedules()
-            ->whereIn('status', [ScheduleStatus::Pending, ScheduleStatus::Approved])
-            ->latest('id')
-            ->first();
+        return $this->schedules()->whereIn('status', [ScheduleStatus::Pending, ScheduleStatus::Approved]);
     }
 
-    /** People on it: the owner of its schedule and the participants who did not cancel. */
-    public function peopleCount(?Schedule $schedule = null): int
+    /** People on it: on each schedule going on, its owner and the participants who did not cancel. */
+    public function peopleCount(?Schedule $except = null): int
     {
-        $schedule ??= $this->activeSchedule();
-
-        return $schedule ? static::peopleOn($schedule) : 0;
+        return $this->activeSchedules()
+            ->with('schedule_users')
+            ->when($except?->exists, fn($query) => $query->whereKeyNot($except->getKey()))
+            ->get()
+            ->sum(fn(Schedule $schedule) => static::peopleOn($schedule));
     }
 
-    public function isFull(?Schedule $schedule = null): bool
+    /** As many people as it takes (pending ones count too, so it is not booked beyond its maximum). */
+    public function isFull(): bool
     {
-        return $this->capacity !== null && $this->peopleCount($schedule) >= $this->capacity;
+        return $this->capacity !== null && $this->peopleCount() >= $this->capacity;
+    }
+
+    /** Places left besides the ones of $except (null = no limit). */
+    public function roomLeft(?Schedule $except = null): ?int
+    {
+        return $this->capacity === null ? null : max(0, $this->capacity - $this->peopleCount($except));
     }
 
     /** The owner plus the participants still going (cancelled ones are soft deleted). */
@@ -124,7 +130,7 @@ class ScheduleTypeSlot extends Model implements Auditable
     /** It has a schedule going on: its times are fixed and it can't be removed. */
     public function isTaken(): bool
     {
-        return $this->exists && $this->activeSchedule() !== null;
+        return $this->exists && $this->activeSchedules()->exists();
     }
 
     /** The audit's tags: a slot of which type. See AuditTags. */

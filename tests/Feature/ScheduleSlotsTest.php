@@ -16,7 +16,7 @@ use Tests\TestCase;
 
 /**
  * Shift slots (ScheduleSlots): a type with `uses_slots` only takes schedules on its slots; the
- * first person to take a slot books it, the next ones join it, up to its maximum of people.
+ * each person books their own schedule on a slot, up to its maximum of people (all its schedules).
  */
 class ScheduleSlotsTest extends TestCase
 {
@@ -72,7 +72,7 @@ class ScheduleSlotsTest extends TestCase
         return $this->postJson(self::URL . "/slots/{$slot->id}");
     }
 
-    public function test_the_first_person_books_the_slot_and_the_next_ones_join_it(): void
+    public function test_each_person_books_their_own_schedule_on_the_slot(): void
     {
         $slot = $this->slot($this->shiftType(), capacity: 3);
         [$olga, $rui] = [$this->volunteer('Olga'), $this->volunteer('Rui')];
@@ -86,35 +86,93 @@ class ScheduleSlotsTest extends TestCase
         $this->assertSame(ScheduleStatus::Pending, $schedule->status);
         $first->assertJsonPath('data.slot.comment', 'Trazer colete')->assertJsonPath('data.slot.people', 1);
 
-        $this->take($rui, $slot)->assertOk()->assertJsonPath('data.id', $schedule->id)->assertJsonPath('data.slot.people', 2);
-        $this->assertSame(1, Schedule::count());
-        $this->assertSame([$rui->id], $schedule->schedule_users()->pluck('user_id')->all());
+        // Rui: a schedule of his own, decided on its own; the slot counts both
+        $second = $this->take($rui, $slot)->assertOk()->assertJsonPath('data.slot.people', 2);
+        $this->assertNotSame($schedule->id, $second->json('data.id'));
+        $this->assertSame(2, Schedule::count());
+        $this->assertSame($rui->id, Schedule::find($second->json('data.id'))->user_id);
+        $this->assertSame(0, $schedule->schedule_users()->count());
 
         // not twice
         $this->take($rui, $slot)->assertStatus(422)->assertJsonValidationErrors('slot');
     }
 
-    public function test_a_full_slot_cannot_be_taken_nor_joined(): void
+    public function test_a_full_slot_cannot_be_booked_nor_joined(): void
     {
         $slot = $this->slot($this->shiftType(), capacity: 2);
-        $this->take($this->volunteer('Olga'), $slot)->assertOk();
+        $this->take($olga = $this->volunteer('Olga'), $slot)->assertOk();
         $this->take($this->volunteer('Rui'), $slot)->assertOk();
 
         $late = $this->volunteer('Teresa');
         $this->take($late, $slot)->assertStatus(422)->assertJsonPath('errors.slot.0', __('This slot is full.'));
 
-        // nor through the usual Join
-        $schedule = Schedule::sole();
+        // nor by joining someone's schedule on it
+        $olgas = Schedule::where('user_id', $olga->id)->sole();
         Sanctum::actingAs($late);
-        $this->getJson(self::URL . "/{$schedule->id}")->assertJsonPath('data.can.join', false);
-        $this->postJson(self::URL . "/{$schedule->id}/participation")->assertStatus(422);
+        $this->getJson(self::URL . "/{$olgas->id}")->assertJsonPath('data.can.join', false);
+        $this->postJson(self::URL . "/{$olgas->id}/participation")->assertStatus(422);
 
         $this->getJson(self::URL . "/slots?schedule_type_id={$slot->schedule_type_id}")
             ->assertOk()
             ->assertJsonPath('data.0.people', 2)
             ->assertJsonPath('data.0.full', true)
             ->assertJsonPath('data.0.mine', false)
-            ->assertJsonPath('data.0.schedule_id', $schedule->id);
+            ->assertJsonPath('data.0.schedule_id', null);
+    }
+
+    public function test_people_book_several_slots_and_move_between_them(): void
+    {
+        $type = $this->shiftType();
+        $morning = $this->slot($type, '09:00', '11:00');
+        $noon = $this->slot($type, '11:00', '13:00');
+        $evening = $this->slot($type, '17:00', '19:00', capacity: 1);
+        $olga = $this->volunteer('Olga');
+
+        $this->take($olga, $morning)->assertOk();
+        $this->take($olga, $noon)->assertOk();
+        $this->assertSame(2, Schedule::where('user_id', $olga->id)->count());
+        $schedule = Schedule::where('schedule_type_slot_id', $morning->id)->sole();
+
+        // not onto a slot she is already on
+        Sanctum::actingAs($olga);
+        $this->putJson(self::URL . "/{$schedule->id}", ['schedule_type_id' => $type->id, 'schedule_type_slot_id' => $noon->id])
+            ->assertStatus(422)->assertJsonValidationErrors('schedule_type_slot_id');
+
+        // nor onto a full one
+        $this->take($this->volunteer('Rui'), $evening)->assertOk();
+        Sanctum::actingAs($olga);
+        $this->putJson(self::URL . "/{$schedule->id}", ['schedule_type_id' => $type->id, 'schedule_type_slot_id' => $evening->id])
+            ->assertStatus(422)->assertJsonValidationErrors('schedule_type_slot_id');
+
+        // a slot with room: it takes its times
+        $evening->update(['capacity' => null]);
+        $this->putJson(self::URL . "/{$schedule->id}", ['schedule_type_id' => $type->id, 'schedule_type_slot_id' => $evening->id])
+            ->assertOk();
+        $schedule->refresh();
+        $this->assertSame($evening->id, $schedule->schedule_type_slot_id);
+        $this->assertTrue($schedule->start->equalTo($evening->start));
+        $this->assertTrue($schedule->end->equalTo($evening->end));
+    }
+
+    public function test_the_owner_cancels_their_own_booking_and_frees_the_place(): void
+    {
+        $slot = $this->slot($this->shiftType(), capacity: 1);
+        $olga = $this->volunteer('Olga');
+        $this->take($olga, $slot)->assertOk();
+        $schedule = Schedule::sole();
+
+        Sanctum::actingAs($olga);
+        $this->getJson(self::URL . "/{$schedule->id}")->assertJsonPath('data.can.leave', false)->assertJsonPath('data.can.cancel', true);
+
+        $schedule->update(['status' => ScheduleStatus::Cancelled]);
+        $this->take($this->volunteer('Rui'), $slot)->assertOk();
+        $this->assertSame(2, Schedule::count());
+    }
+
+    public function test_someone_who_only_joins_does_not_book_a_slot(): void
+    {
+        $this->take($this->externo(), $this->slot($this->shiftType()))->assertStatus(422);
+        $this->assertSame(0, Schedule::count());
     }
 
     public function test_a_type_with_slots_takes_no_other_hours(): void
@@ -140,91 +198,6 @@ class ScheduleSlotsTest extends TestCase
         $schedule->schedule_type_slot_id = $other->id;
         $this->expectException(\Illuminate\Validation\ValidationException::class);
         $schedule->save();
-    }
-
-    public function test_the_owner_leaving_hands_the_slot_to_the_next_person(): void
-    {
-        $slot = $this->slot($this->shiftType());
-        [$olga, $rui, $teresa] = [$this->volunteer('Olga'), $this->volunteer('Rui'), $this->volunteer('Teresa')];
-        $this->take($olga, $slot)->assertOk();
-        $this->take($rui, $slot)->assertOk();
-        $this->take($teresa, $slot)->assertOk();
-        $schedule = Schedule::sole();
-
-        Sanctum::actingAs($olga);
-        $this->getJson(self::URL . "/{$schedule->id}")->assertJsonPath('data.can.leave', true);
-        $this->deleteJson(self::URL . "/{$schedule->id}/participation")->assertOk();
-
-        $schedule->refresh();
-        $this->assertSame($rui->id, $schedule->user_id);
-        $this->assertSame(ScheduleStatus::Pending, $schedule->status);
-        $this->assertSame([$teresa->id], $schedule->schedule_users()->pluck('user_id')->all());
-        $this->assertSame([$olga->id], $schedule->cancelled_schedule_users()->pluck('user_id')->all());
-
-        // the last ones: Teresa leaves as usual, then Rui alone cancels it
-        Sanctum::actingAs($teresa);
-        $this->deleteJson(self::URL . "/{$schedule->id}/participation")->assertOk();
-        Sanctum::actingAs($rui);
-        $this->getJson(self::URL . "/{$schedule->id}")->assertJsonPath('data.can.leave', false)->assertJsonPath('data.can.cancel', true);
-
-        // a cancelled slot can be booked again
-        $schedule->update(['status' => ScheduleStatus::Cancelled]);
-        $this->take($olga, $slot)->assertOk();
-        $this->assertSame(2, Schedule::count());
-    }
-
-    public function test_on_the_primary_type_the_slot_is_never_handed_to_an_externo(): void
-    {
-        $type = $this->shiftType();
-        $type->update(['primary' => true]);
-        $slot = $this->slot($type);
-        Permission::firstOrCreate(['name' => 'independent_schedule', 'guard_name' => 'web']);
-        [$olga, $rui] = [$this->volunteer('Olga'), $this->volunteer('Rui')];
-        $olga->givePermissionTo('independent_schedule');
-        $rui->givePermissionTo('independent_schedule');
-        $externo = $this->externo();
-
-        // approved, the Externo joined before Rui (stored as is: the situation, not what is checked)
-        $schedule = new Schedule([
-            'schedule_type_id' => $type->id, 'schedule_type_slot_id' => $slot->id, 'user_id' => $olga->id,
-            'status' => ScheduleStatus::Approved, 'start' => $slot->start, 'end' => $slot->end, 'all_day' => false,
-        ]);
-        $schedule->saveQuietly();
-        foreach ([[$externo, 2], [$rui, 1]] as [$person, $hoursAgo]) {
-            $row = $schedule->schedule_users()->make(['user_id' => $person->id, 'status' => ScheduleStatus::Approved]);
-            $row->created_at = now()->subHours($hoursAgo);
-            $row->saveQuietly();
-        }
-
-        // Olga leaves: Rui takes it, not the Externo who joined first
-        Sanctum::actingAs($olga);
-        $this->deleteJson(self::URL . "/{$schedule->id}/participation")->assertOk();
-        $schedule->refresh();
-        $this->assertSame($rui->id, $schedule->user_id);
-        $this->assertSame(ScheduleStatus::Approved, $schedule->status);
-        $this->assertSame([$externo->id], $schedule->schedule_users()->pluck('user_id')->all());
-
-        // Rui leaves too: only the Externo is left, who may not take it, so it is cancelled
-        Sanctum::actingAs($rui);
-        $this->deleteJson(self::URL . "/{$schedule->id}/participation")->assertOk();
-        $schedule->refresh();
-        $this->assertSame($rui->id, $schedule->user_id);
-        $this->assertSame(ScheduleStatus::Cancelled, $schedule->status);
-    }
-
-    public function test_on_other_types_an_externo_can_be_handed_the_slot(): void
-    {
-        $slot = $this->slot($this->shiftType());
-        $olga = $this->volunteer('Olga');
-        $externo = $this->externo();
-        $this->take($olga, $slot)->assertOk();
-        $this->take($externo, $slot)->assertOk();
-        $schedule = Schedule::sole();
-
-        Sanctum::actingAs($olga);
-        $this->deleteJson(self::URL . "/{$schedule->id}/participation")->assertOk();
-
-        $this->assertSame($externo->id, $schedule->fresh()->user_id);
     }
 
     private function externo(): User
@@ -258,7 +231,7 @@ class ScheduleSlotsTest extends TestCase
         $this->assertTrue($types->firstWhere('id', $type->id)['uses_slots']);
     }
 
-    public function test_the_admin_panel_books_or_joins_the_picked_slot(): void
+    public function test_the_admin_panel_books_each_person_their_own_schedule(): void
     {
         \Filament\Facades\Filament::setCurrentPanel('admin');
         $type = $this->shiftType();
@@ -274,11 +247,12 @@ class ScheduleSlotsTest extends TestCase
                 ->assertHasNoFormErrors();
         }
 
-        $schedule = Schedule::sole();
-        $this->assertSame($olga->id, $schedule->user_id);
-        $this->assertSame('Na banca', $schedule->description);
-        $this->assertTrue($schedule->start->equalTo($slot->start));
-        $this->assertSame([$rui->id], $schedule->schedule_users()->pluck('user_id')->all());
+        $this->assertEqualsCanonicalizing([$olga->id, $rui->id], Schedule::pluck('user_id')->all());
+        foreach (Schedule::all() as $schedule) {
+            $this->assertSame('Na banca', $schedule->description);
+            $this->assertTrue($schedule->start->equalTo($slot->start));
+            $this->assertSame(0, $schedule->schedule_users()->count());
+        }
     }
 
     public function test_slots_are_listed_with_the_people_on_them(): void
