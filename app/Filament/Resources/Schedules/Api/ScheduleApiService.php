@@ -25,6 +25,7 @@ class ScheduleApiService extends ApiService
             Handlers\PaginationHandler::class,
             // before DetailHandler, whose `/{id}` would otherwise swallow `/pending`
             Handlers\PendingHandler::class,
+            Handlers\ApprovalsHandler::class,
             Handlers\SlotsHandler::class,
             Handlers\PrimaryWeekHandler::class,
             Handlers\TakeSlotHandler::class,

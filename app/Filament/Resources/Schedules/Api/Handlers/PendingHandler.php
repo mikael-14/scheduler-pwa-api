@@ -4,9 +4,7 @@ namespace App\Filament\Resources\Schedules\Api\Handlers;
 use App\Enums\ScheduleStatus;
 use App\Filament\Resources\Schedules\ScheduleResource;
 use App\Http\Handlers\ApprovedHandler;
-use App\Models\User;
-use App\Services\PrimaryScheduleRule;
-use App\Services\ScheduleAccess;
+use App\Services\ApprovalsOverview;
 use App\Services\ScheduleTypeScope;
 use Illuminate\Http\Request;
 
@@ -42,48 +40,7 @@ class PendingHandler extends ApprovedHandler
             ->get();
 
         return response()->json([
-            'data' => $schedules->map(fn($schedule) => [
-                'id' => $schedule->id,
-                'start' => $schedule->start,
-                'end' => $schedule->end,
-                'all_day' => $schedule->all_day,
-                'description' => $schedule->description,
-                'status' => $schedule->status,
-                'user' => $this->person($schedule->user),
-                'schedule_type' => $schedule->schedule_type
-                    ? $schedule->schedule_type->only(['id', 'name', 'color'])
-                    : null,
-                'participants' => $schedule->schedule_users
-                    ->map(fn($su) => $su->user?->name)
-                    ->filter()
-                    ->values(),
-                // the same people with their photos (`participants` stays names only for older apps)
-                'participant_people' => $schedule->schedule_users
-                    ->map(fn($su) => $this->person($su->user))
-                    ->filter()
-                    ->values(),
-                // primary type: why it cannot be approved yet (null = it can)
-                'approval_problem' => PrimaryScheduleRule::scheduleProblem($schedule),
-                // the approver's own schedule: they may cancel it from the list (before it starts)
-                'can_cancel' => $schedule->user_id === $request->user()?->id
-                    && ScheduleAccess::canCancel($request->user(), $schedule),
-            ])->values(),
+            'data' => $schedules->map(fn($schedule) => ApprovalsOverview::item($schedule, $request->user()))->values(),
         ]);
-    }
-
-    /** Id, name and photo (as a full URL; null = the app shows initials), nothing else about the person. */
-    private function person(?User $user): ?array
-    {
-        if (! $user) {
-            return null;
-        }
-
-        $avatar = $user->getFilamentAvatarUrl();
-
-        return [
-            'id' => $user->id,
-            'name' => $user->name,
-            'avatar_url' => $avatar ? asset($avatar) : null,
-        ];
     }
 }

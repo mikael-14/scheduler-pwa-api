@@ -35,6 +35,9 @@ class PrimaryWeekHandler extends ApprovedHandler
      * For the PWA's home strip: per day, how many people are approved (`approved`) or only
      * requested (`pending`), how many schedules were `cancelled` or rejected, and the `state`
      * ('approved', 'pending', 'cancelled' or 'empty'). `type` is null when no type is primary.
+     * `shows_pending` false: someone who only sees approved schedules of that type (e.g. an
+     * Externo) gets no requests, `pending` is 0 and no day is 'pending'; `cancelled` only counts the
+     * schedules they were on.
      *
      * @param Request $request
      * @return \Illuminate\Http\JsonResponse
@@ -42,10 +45,13 @@ class PrimaryWeekHandler extends ApprovedHandler
     public function handler(Request $request)
     {
         $type = AgendaSummary::primaryType();
+        // someone who only sees approved schedules there (e.g. an Externo) is not shown requests
+        $withPending = ! $type || ! \App\Services\ScheduleAccess::approvedOnly($request->user(), new \App\Models\Schedule(['schedule_type_id' => $type->id]));
 
         return response()->json(['data' => [
             'type' => $type ? ['id' => $type->id, 'name' => $type->name, 'color' => $type->color] : null,
-            'days' => $type ? AgendaSummary::coverage(CarbonImmutable::today(), 7, $type->id) : [],
+            'days' => $type ? AgendaSummary::coverage(CarbonImmutable::today(), 7, $type->id, $withPending ? null : $request->user()->id) : [],
+            'shows_pending' => $withPending,
         ]]);
     }
 }

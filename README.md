@@ -516,7 +516,9 @@ depends on how much you trust that person.
   primary type treated like a Novo (cannot go alone).
   - **Primary type: approved schedules only.** Whoever cannot book (no `create_schedule`) does not
     see pending primary schedules on the calendar and cannot join them (`ScheduleAccess::approvedOnly`).
-    Other types (cleaning, events...) are not affected.
+    Other types (cleaning, events...) are not affected. The PWA's 7-day home strip
+    (`primary-week`) leaves requests out for them too: no pending count or colour, `shows_pending: false`.
+    A day is red for them only when a cancelled or rejected schedule they were on falls on it.
   - When an approved primary schedule goes back to **pending** (a time change, the person who may
     go alone leaving, an admin), they are taken off it as cancelled, with
     `schedule_users.cancel_reason = not_approved`, and told (`AttendanceCancelledNotApproved`).

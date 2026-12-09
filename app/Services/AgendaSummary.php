@@ -87,20 +87,31 @@ class AgendaSummary
      * many of its schedules were cancelled or rejected, and a state:
      * 'approved' (someone approved), 'pending' (only requests), 'cancelled' (only cancelled or
      * rejected schedules) or 'empty' (nothing at all).
+     * With $onlyApprovedFor (someone who only sees approved ones, ScheduleAccess::approvedOnly)
+     * requests are left out (no pending people, no 'pending' day), and only the cancelled or
+     * rejected schedules that person was on count: the others are none of their business.
      *
      * @return list<array{date: string, approved: int, pending: int, cancelled: int, state: string}>
      */
-    public static function coverage(CarbonImmutable $first, int $days, int $typeId): array
+    public static function coverage(CarbonImmutable $first, int $days, int $typeId, ?int $onlyApprovedFor = null): array
     {
+        $withPending = $onlyApprovedFor === null;
         $first = $first->startOfDay();
         $closed = Schedule::query()
             ->where('schedule_type_id', $typeId)
+            ->when(! $withPending, fn($query) => $query->where(fn($theirs) => $theirs
+                ->where('user_id', $onlyApprovedFor)
+                ->orWhereHas('schedule_users', fn($su) => $su->where('user_id', $onlyApprovedFor))))
             ->whereIn('status', [ScheduleStatus::Cancelled, ScheduleStatus::Rejected])
             ->where('start', '<=', $first->addDays($days - 1)->endOfDay())
             ->whereRaw('COALESCE(`end`, `start`) >= ?', [$first])
             ->get(['id', 'start', 'end']);
 
-        return array_map(function (array $day) use ($closed) {
+        return array_map(function (array $day) use ($closed, $withPending) {
+            if (! $withPending) {
+                $day['pending'] = 0;
+            }
+
             $dayStart = $day['date'];
             $dayEnd = $dayStart->endOfDay();
             $cancelled = $closed->filter(fn(Schedule $schedule) => $schedule->start <= $dayEnd
@@ -121,18 +132,58 @@ class AgendaSummary
         }, static::days($first, $days, $typeId));
     }
 
+    /**
+     * What is already approved on each of these days (approved and completed schedules, as the
+     * rest of this class): how many schedules, and how many people on them (each person once a
+     * day). For the PWA's approvals screen. $typeIds: only these types (null = every type).
+     *
+     * @param  list<string>  $dates  "Y-m-d", in any order
+     * @param  list<int>|null  $typeIds
+     * @return array<string, array{schedules: int, people: int}>  keyed by date
+     */
+    public static function approvedOn(array $dates, ?array $typeIds = null): array
+    {
+        if ($dates === [] || $typeIds === []) {
+            return array_fill_keys($dates, ['schedules' => 0, 'people' => 0]);
+        }
+
+        $sorted = collect($dates)->sort()->values();
+        $schedules = static::schedulesBetween(
+            CarbonImmutable::parse($sorted->first())->startOfDay(),
+            CarbonImmutable::parse($sorted->last())->endOfDay(),
+            $typeIds,
+        )->where('status', '!=', ScheduleStatus::Pending);
+
+        $rows = [];
+        foreach ($dates as $date) {
+            $dayStart = CarbonImmutable::parse($date)->startOfDay();
+            $dayEnd = $dayStart->endOfDay();
+            $onDay = $schedules->filter(fn(Schedule $schedule) => $schedule->start <= $dayEnd
+                && ($schedule->end ?? $schedule->start) >= $dayStart);
+
+            $rows[$date] = [
+                'schedules' => $onDay->count(),
+                'people' => count(array_unique($onDay->flatMap(fn(Schedule $schedule) => static::people($schedule))->all())),
+            ];
+        }
+
+        return $rows;
+    }
+
     public static function primaryType(): ?ScheduleType
     {
         return ScheduleType::query()->where('primary', true)->orderBy('id')->first();
     }
 
     /** @return Collection<int, Schedule> */
-    private static function schedulesBetween(CarbonImmutable $from, CarbonImmutable $to, ?int $typeId = null): Collection
+    /** @param int|list<int>|null $types one type, several, or null for all */
+    private static function schedulesBetween(CarbonImmutable $from, CarbonImmutable $to, int|array|null $types = null): Collection
     {
         return Schedule::query()
             ->with('schedule_users:id,schedule_id,user_id,status')
             ->whereIn('status', self::COUNTED)
-            ->when($typeId, fn($query) => $query->where('schedule_type_id', $typeId))
+            ->when(is_int($types), fn($query) => $query->where('schedule_type_id', $types))
+            ->when(is_array($types), fn($query) => $query->whereIn('schedule_type_id', $types))
             ->where('start', '<=', $to)
             ->whereRaw('COALESCE(`end`, `start`) >= ?', [$from])
             ->get();
