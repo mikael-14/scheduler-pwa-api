@@ -63,9 +63,12 @@ class CalendarWidget extends FullCalendarWidget
                 ])
                 ->mountUsing(function (Schema $form) {
                     $form->model(new Schedule());
-                    $form->fill([
-                        'schedule_type_id' => $this->record?->id,
-                    ]);
+                    // the fields' defaults, as on the Create page (owner = you, pending, no participants);
+                    // on a type's page that type is picked already
+                    $form->fill();
+                    if ($this->record instanceof ScheduleType) {
+                        $form->fillPartially(['schedule_type_id' => $this->record->id], ['schedule_type_id']);
+                    }
                 }),
         ];
     }
@@ -92,6 +95,8 @@ class CalendarWidget extends FullCalendarWidget
                     $form->model($record);
                     $form->fill([
                         'schedule_type_id' => $record->schedule_type_id,
+                        // the slot (shift) it was booked on: shown, fixed, instead of the hours
+                        'schedule_type_slot_id' => $record->schedule_type_slot_id,
                         'user_id'          => $record->user_id,
                         'start'            => $record->start,
                         'end'              => $record->end,

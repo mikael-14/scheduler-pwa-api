@@ -248,8 +248,9 @@ class PendingSchedulesWidget extends TableWidget
     /** One group per day: the date (red once it started) and what is already approved on it. */
     private function dayGroup(): Group
     {
-        return Group::make('start')
-            ->id('day')
+        // the id names the group ('day'); the column is what it orders and groups by
+        return Group::make('day')
+            ->column('start')
             ->label(__('Day'))
             ->date()
             ->collapsible()
