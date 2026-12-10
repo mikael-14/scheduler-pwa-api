@@ -211,6 +211,12 @@ class SchedulesTable
                     ->searchable()
                     ->preload()
                     ->multiple()
+                    // the option labels are avatar HTML, and the active-filter tag prints them as text: name the users instead
+                    ->indicateUsing(function (array $data): array {
+                        $names = \App\Models\User::query()->whereKey($data['values'] ?? [])->orderBy('name')->pluck('name');
+
+                        return $names->isEmpty() ? [] : [__('Assigned To') . ': ' . $names->join(', ')];
+                    })
                     ->columnSpan(3),
                 // someone's schedules: the ones they own or take part in
                 SelectFilter::make('person')
