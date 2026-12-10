@@ -120,6 +120,9 @@ class SchedulesTable
                         // Return the icon directly from your ScheduleStatus Enum
                         return $scheduleUser?->status?->getIcon();
                     })
+                    // searchable on the name column; "(Inactive)" added for display only
+                    ->formatStateUsing(fn(string $state, $record) => $record->schedule_users
+                        ->first(fn($su) => $su->user?->name === $state)?->user?->display_name ?? $state)
                     ->placeholder('-')
                     ->toggleable()
                     ->searchable(),

@@ -55,7 +55,7 @@ class ScheduleInfolist
                         TextEntry::make('status')
                             ->label(__('Status'))
                             ->badge(),
-                        TextEntry::make('user.name')
+                        TextEntry::make('user.display_name')
                             ->label(__('User'))
                             ->placeholder('-'),
                         TextEntry::make('start')
@@ -105,7 +105,7 @@ class ScheduleInfolist
                                 TableColumn::make('Description'),
                             ])
                             ->schema([
-                                TextEntry::make('user.name')
+                                TextEntry::make('user.display_name')
                                     ->label(__('Name'))
                                     ->placeholder('-'),
                                 TextEntry::make('status')

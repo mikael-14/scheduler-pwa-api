@@ -88,6 +88,45 @@ trait WritesSchedules
         }
     }
 
+    /**
+     * The people an app may put on a schedule are the ones it is offered (FormOptionsHandler,
+     * ScheduleAccess::scopeSelectablePeople): active and approved. Not deactivated or rejected
+     * accounts (RejectUserAction), nor those still waiting. People already on $schedule stay,
+     * even if inactive now. Checked before anything is saved: a refused request tells nobody.
+     * Throws a 422 on user_id / schedule_users.
+     *
+     * @param array<string, mixed> $data the validated request
+     */
+    protected function refuseUnselectablePeople(array $data, ?int $newOwnerId, ?Schedule $schedule = null): void
+    {
+        $current = $schedule ? $schedule->schedule_users()->pluck('user_id')->map(fn($id) => (int) $id)->all() : [];
+        $currentOwner = $schedule ? (int) $schedule->user_id : null;
+
+        if ($newOwnerId !== null && $newOwnerId !== $currentOwner && ! $this->selectable($newOwnerId)) {
+            $this->refuse('user_id');
+        }
+
+        $owner = $newOwnerId ?? $currentOwner;
+        foreach (array_column($data['schedule_users'] ?? [], 'user_id') as $userId) {
+            $userId = (int) $userId;
+            if ($userId !== $owner && ! in_array($userId, $current, true) && ! $this->selectable($userId)) {
+                $this->refuse('schedule_users');
+            }
+        }
+    }
+
+    private function selectable(int $userId): bool
+    {
+        return ScheduleAccess::scopeSelectablePeople(User::query())->whereKey($userId)->exists();
+    }
+
+    private function refuse(string $field): never
+    {
+        throw \Illuminate\Validation\ValidationException::withMessages([
+            $field => [__('This person is inactive or not approved and cannot be put on a schedule.')],
+        ]);
+    }
+
     protected function forbidden(string $message)
     {
         return response()->json(['message' => $message, 'code' => 'forbidden'], 403);

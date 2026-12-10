@@ -59,6 +59,48 @@ class ScheduleAdminAccessTest extends TestCase
         Filament::setCurrentPanel('admin');
     }
 
+    public function test_inactive_or_waiting_people_cannot_be_picked_but_stay_on_their_schedules(): void
+    {
+        $admin = $this->userWith([...self::MEMBER, 'create_any_schedule', 'update_any_schedule']);
+        $rejected = User::factory()->create(['approved_at' => null, 'status' => false, 'name' => 'Rejected One']);
+        $waiting = User::factory()->create(['approved_at' => null, 'status' => true, 'name' => 'Waiting One']);
+        $deactivated = User::factory()->create(['approved_at' => now(), 'status' => false, 'name' => 'Gone One']);
+        $active = User::factory()->create(['approved_at' => now(), 'status' => true, 'name' => 'Active One']);
+        $this->actingAs($admin);
+
+        $offered = fn(mixed $keep = null) => \App\Services\ScheduleAccess::scopeSelectablePeople(User::query(), $keep)->pluck('name')->all();
+        $this->assertContains('Active One', $offered());
+        $this->assertNotContains('Rejected One', $offered());
+        $this->assertNotContains('Waiting One', $offered());
+        $this->assertNotContains('Gone One', $offered());
+        // the one already on a schedule stays listed
+        $this->assertContains('Gone One', $offered($deactivated->id));
+
+        // a forged owner id is refused
+        $start = now()->addDays(2)->setTime(10, 0);
+        Livewire::test(CreateSchedule::class)
+            ->fillForm([
+                'schedule_type_id' => $this->type()->id, 'user_id' => $rejected->id,
+                'start' => $start->format(config('app.date_time_format')),
+                'end' => $start->copy()->addHour()->format(config('app.date_time_format')),
+            ])
+            ->call('create')
+            ->assertHasFormErrors(['user_id']);
+        $this->assertFalse(Schedule::where('user_id', $rejected->id)->exists());
+
+        // an existing schedule of someone deactivated still opens with them as owner
+        $old = $this->schedule($deactivated);
+        Livewire::test(EditSchedule::class, ['record' => $old->getRouteKey()])
+            ->assertFormSet(['user_id' => $deactivated->id])
+            ->assertSee(__('Inactive'));
+
+        // ...marked as inactive where it is read
+        $this->assertSame('Gone One (' . __('Inactive') . ')', $deactivated->display_name);
+        $this->assertSame('Active One', $active->display_name);
+        Livewire::test(\App\Filament\Resources\Schedules\Pages\ViewSchedule::class, ['record' => $old->getRouteKey()])
+            ->assertSee('Gone One (' . __('Inactive') . ')');
+    }
+
     public function test_a_member_books_only_for_themselves(): void
     {
         $member = $this->userWith(self::MEMBER);

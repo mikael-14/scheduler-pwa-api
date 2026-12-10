@@ -10,6 +10,7 @@ use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Table;
 use App\Filament\Actions\ApproveUserAction;
+use App\Filament\Actions\RejectUserAction;
 use App\Filament\Actions\CustomImpersonateAction;
 use App\Models\User;
 use Filament\Actions\Action;
@@ -113,12 +114,14 @@ class UsersTable
                 CustomImpersonateAction::make('impersonate'),
                 ViewAction::make()->iconButton(),
                 ApproveUserAction::make(),
+                RejectUserAction::make(),
                 EditAction::make()->iconButton(),
                 RestoreAction::make()->iconButton(),
             ])
             ->toolbarActions([
                 BulkActionGroup::make([
                     ApproveUserAction::bulk(),
+                    RejectUserAction::bulk(),
                     // each selected person as if alone (UserPolicy::delete: never yourself, nor above you)
                     DeleteBulkAction::make()
                         ->authorizeIndividualRecords()

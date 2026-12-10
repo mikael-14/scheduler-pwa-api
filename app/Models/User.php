@@ -155,6 +155,21 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, Auditable
         return $this->hasMany(ScheduleUser::class);
     }
 
+    /** Deactivated or rejected (status off). Unknown (not loaded) counts as active. */
+    public function isInactive(): bool
+    {
+        return array_key_exists('status', $this->attributes) && ! $this->status;
+    }
+
+    /**
+     * `display_name`: the name, with "(Inactive)" for an inactive account, for the schedule
+     * screens where people are listed as plain text (the avatar option view adds a badge).
+     */
+    public function getDisplayNameAttribute(): string
+    {
+        return $this->name . ($this->isInactive() ? ' (' . __('Inactive') . ')' : '');
+    }
+
     public function canAccessPanel(Panel $panel): bool
     {
         // Allow active users and pending users 
@@ -405,6 +420,8 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, Auditable
             in_array($this->getAuditEvent(), ['roles', 'permissions'], true) ? $this->getAuditEvent() : null,
             AuditTags::changed($this, 'approved_at') ? ($this->approved_at ? 'approved' : 'unapproved') : null,
             AuditTags::changed($this, 'status') ? 'activation' : null,
+            // RejectUserAction: deactivated while still waiting for approval
+            AuditTags::changed($this, 'status') && ! $this->status && ! $this->approved_at ? 'rejected' : null,
             AuditTags::changed($this, 'name', 'email', 'locale', 'avatar_url') ? 'profile' : null,
             AuditTags::changed($this, 'password') ? 'password' : null,
             AuditTags::changed($this, 'building_key') ? 'building-key' : null,

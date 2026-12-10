@@ -88,6 +88,13 @@ class UpdateHandler extends ApprovedHandler
         $staff = ScheduleAccess::isStaff($actor, $schedule);
         $mayHandOver = ScheduleAccess::maySetOwner($actor, $schedule);
 
+        // handed over / new participants: active, approved people (the ones already on it stay)
+        $this->refuseUnselectablePeople(
+            $data,
+            array_key_exists('user_id', $data) && $data['user_id'] && $mayHandOver ? (int) $data['user_id'] : null,
+            $schedule,
+        );
+
         return DB::transaction(function () use ($data, $actor, $schedule, $staff, $mayHandOver) {
             $originalStatus = $schedule->status;
 

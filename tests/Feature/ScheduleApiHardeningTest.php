@@ -79,6 +79,41 @@ class ScheduleApiHardeningTest extends TestCase
         ], $overrides);
     }
 
+    public function test_inactive_or_waiting_people_are_refused_but_stay_marked_where_they_are(): void
+    {
+        $admin = $this->admin();
+        $type = $this->type();
+        $rejected = User::factory()->create(['approved_at' => null, 'status' => false, 'name' => 'Rejected One']);
+        $waiting = User::factory()->create(['approved_at' => null, 'status' => true]);
+        $active = User::factory()->create(['approved_at' => now(), 'status' => true]);
+        Sanctum::actingAs($admin);
+
+        // not as owner, nor as participant
+        $this->postJson(self::URL, $this->payload($type, ['user_id' => $rejected->id]))
+            ->assertStatus(422)->assertJsonValidationErrors('user_id');
+        $this->postJson(self::URL, $this->payload($type, ['schedule_users' => [['user_id' => $waiting->id]]]))
+            ->assertStatus(422)->assertJsonValidationErrors('schedule_users');
+        $this->assertSame(0, Schedule::count());
+
+        // someone deactivated after being put on a schedule stays on it, marked
+        $this->postJson(self::URL, $this->payload($type, [
+            'user_id' => $active->id, 'schedule_users' => [['user_id' => $admin->id]],
+        ]))->assertSuccessful();
+        $id = Schedule::where('user_id', $active->id)->value('id');
+        $this->assertNotNull($id);
+        $active->update(['status' => false]);
+
+        $this->getJson(self::URL . "/$id")->assertOk()
+            ->assertJsonPath('data.user.inactive', true)
+            ->assertJsonPath('data.schedule_users.0.inactive', false);
+
+        // saving it again with them is fine; handing it to someone inactive is not
+        $this->patchJson(self::URL . "/$id", ['user_id' => $active->id, 'description' => 'kept'])->assertOk();
+        $this->patchJson(self::URL . "/$id", ['user_id' => $rejected->id])
+            ->assertStatus(422)->assertJsonValidationErrors('user_id');
+        $this->assertSame($active->id, Schedule::find($id)->user_id);
+    }
+
     public function test_pending_account_cannot_use_the_api_but_can_read_itself(): void
     {
         $user = $this->member(['approved_at' => null]);

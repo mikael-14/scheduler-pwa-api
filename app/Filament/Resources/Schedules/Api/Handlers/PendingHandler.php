@@ -34,7 +34,7 @@ class PendingHandler extends ApprovedHandler
     {
         $schedules = ScheduleTypeScope::scope(static::getModel()::query(), $request->user())
             ->where('status', ScheduleStatus::Pending)
-            ->with(['user:id,name,avatar_url', 'schedule_type:id,name,color', 'schedule_users.user:id,name,avatar_url'])
+            ->with(['user:id,name,avatar_url,status', 'schedule_type:id,name,color', 'schedule_users.user:id,name,avatar_url,status'])
             ->orderBy('start')
             ->limit(200)
             ->get();

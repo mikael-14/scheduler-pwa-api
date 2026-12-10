@@ -59,7 +59,7 @@ class CancelledParticipantsRelationManager extends RelationManager
             ->modifyQueryUsing(fn($query) => $query->with('user'))
             ->defaultSort('cancelled_at', 'desc')
             ->columns([
-                TextColumn::make('user.name')
+                TextColumn::make('user.display_name')
                     ->label(__('Name'))
                     ->placeholder('-'),
                 TextColumn::make('status')

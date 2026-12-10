@@ -109,9 +109,18 @@ class NotificationsTest extends TestCase
 
         Notification::fake();
         Sanctum::actingAs($member);
+        // inactive (deactivated / rejected) or waiting accounts cannot be put on a schedule at all
+        foreach ([$inactive, $pending] as $refused) {
+            $this->postJson('/api/admin/schedules', [
+                'schedule_type_id' => $type->id, 'start' => "$day 10:00", 'end' => "$day 12:00",
+                'schedule_users' => [['user_id' => $friend->id], ['user_id' => $refused->id]],
+            ])->assertStatus(422)->assertJsonValidationErrors('schedule_users');
+        }
+        Notification::assertNothingSent();
+
         $id = $this->postJson('/api/admin/schedules', [
             'schedule_type_id' => $type->id, 'start' => "$day 10:00", 'end' => "$day 12:00",
-            'schedule_users' => [['user_id' => $friend->id], ['user_id' => $inactive->id], ['user_id' => $pending->id]],
+            'schedule_users' => [['user_id' => $friend->id]],
         ])->assertOk()->json('data.id');
 
         Notification::assertSentTo($approver, SchedulePendingApproval::class);

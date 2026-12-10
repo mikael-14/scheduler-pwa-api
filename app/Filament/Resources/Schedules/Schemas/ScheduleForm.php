@@ -171,7 +171,11 @@ class ScheduleForm
                     ->schema([
                         UserSelect::make('user_id')
                             ->label(__('Select User'))
-                            ->relationship('user', 'name') // Relationship from ScheduleUser to User
+                            // Relationship from ScheduleUser to User: active, approved people, plus the one already there
+                            ->relationship('user', 'name', fn(\Illuminate\Database\Eloquent\Builder $query, $record) => ScheduleAccess::scopeSelectablePeople(
+                                $query,
+                                $record instanceof ScheduleUser ? $record->getOriginal('user_id') : null,
+                            ))
                             ->disableOptionsWhenSelectedInSiblingRepeaterItems()
                             ->disableOptionWhen(function ($value, Get $get) {
                                 $mainUserId = $get('../../user_id', false);

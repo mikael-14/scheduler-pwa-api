@@ -48,7 +48,7 @@ class ApproveUserAction
                     ->success()
                     ->send();
             })
-            ->visible(fn(User $record): bool => is_null($record->approved_at)
+            ->visible(fn(User $record): bool => RejectUserAction::isPending($record)
                 && RoleAssignment::mayApprove(Filament::auth()->user(), $record));
     }
 
@@ -59,7 +59,7 @@ class ApproveUserAction
             ->icon('heroicon-o-check')
             ->color('success')
             ->modalHeading(__('Approve selected users'))
-            ->modalDescription(__('The chosen roles are assigned to every selected user that is not approved yet. Roles they already have are kept.'))
+            ->modalDescription(__('The chosen roles are assigned to every selected user that is not approved yet and is active. Roles they already have are kept.'))
             ->modalSubmitActionLabel(__('Approve'))
             ->schema([self::roleSelect()])
             ->action(function (Collection $records, array $data, BulkAction $action) {
@@ -69,7 +69,7 @@ class ApproveUserAction
                 }
 
                 // each selected person as if alone
-                $pending = $records->filter(fn(User $record) => is_null($record->approved_at));
+                $pending = $records->filter(fn(User $record) => RejectUserAction::isPending($record));
                 $count = $pending->filter(fn(User $record) => self::approve($record, $data['roles']))->count();
                 $skipped = $pending->count() - $count;
 
@@ -84,13 +84,13 @@ class ApproveUserAction
             ->visible(fn(): bool => (bool) Filament::auth()->user()?->can('approve_user'));
     }
 
-    /** False, and nothing is saved, when the signed-in user may not approve $user or give one of the roles. */
+    /** False, and nothing is saved, when $user is not waiting (approved, or inactive: rejected), or the signed-in user may not approve them or give one of the roles. */
     public static function approve(User $user, mixed $roleIds): bool
     {
         $actor = Filament::auth()->user();
         $ids = RoleAssignment::allowedIds($actor, $roleIds);
 
-        if ($ids === null || ! RoleAssignment::mayApprove($actor, $user)) {
+        if ($ids === null || ! RejectUserAction::isPending($user) || ! RoleAssignment::mayApprove($actor, $user)) {
             return false;
         }
 

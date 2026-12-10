@@ -88,7 +88,7 @@ class PendingSchedulesWidget extends TableWidget
                         ->placeholder('-'),
                     TextEntry::make('people')
                         ->label(__('Participants'))
-                        ->state(fn(Schedule $record) => $record->schedule_users->pluck('user.name')->filter()->all())
+                        ->state(fn(Schedule $record) => $record->schedule_users->pluck('user.display_name')->filter()->all())
                         ->badge()
                         ->placeholder('-')
                         ->columnSpanFull(),
@@ -169,13 +169,15 @@ class PendingSchedulesWidget extends TableWidget
                 TextColumn::make('user.name')
                     ->label(__('Assigned To'))
                     ->placeholder('-')
+                    // searchable on the name column; "(Inactive)" added for display only
+                    ->formatStateUsing(fn($state, Schedule $record) => $record->user?->display_name ?? $state)
                     // primary type: nobody who may go alone is approved at these hours yet
                     ->description(fn(Schedule $record) => PrimaryScheduleRule::scheduleProblem($record) ? __('Cannot be approved yet') : null)
                     ->icon(fn(Schedule $record) => PrimaryScheduleRule::scheduleProblem($record) ? 'heroicon-m-exclamation-triangle' : null)
                     ->iconColor('warning')
                     ->tooltip(fn(Schedule $record) => PrimaryScheduleRule::scheduleProblem($record))
                     ->searchable(),
-                TextColumn::make('schedule_users.user.name')
+                TextColumn::make('schedule_users.user.display_name')
                     ->label(__('Participants'))
                     ->badge()
                     ->visible(! $compact)

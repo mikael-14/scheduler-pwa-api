@@ -15,10 +15,11 @@ class ScheduleTransformer extends JsonResource
 {
     /** Relations the transformer reads; load them with the query to avoid one query per row. */
     public const RELATIONS = [
-        'schedule_users.user:id,name,avatar_url',
-        'cancelled_schedule_users.user:id,name,avatar_url',
+        // status: `inactive` (deactivated or rejected accounts are marked in the app)
+        'schedule_users.user:id,name,avatar_url,status',
+        'cancelled_schedule_users.user:id,name,avatar_url,status',
         'schedule_type:id,name,color,all_day,range,uses_slots',
-        'user:id,name,avatar_url',
+        'user:id,name,avatar_url,status',
         'slot',
     ];
 
@@ -44,7 +45,7 @@ class ScheduleTransformer extends JsonResource
         $data['schedule_type'] = $type ? $type->only(['id', 'name', 'color', 'all_day', 'range', 'uses_slots']) : null;
         $owner = $this->resource->user;
         $data['user'] = $owner
-            ? ['id' => $owner->id, 'name' => $owner->name, 'avatar_url' => $this->avatarUrl($owner)]
+            ? ['id' => $owner->id, 'name' => $owner->name, 'avatar_url' => $this->avatarUrl($owner), 'inactive' => $owner->isInactive()]
             : null;
 
         $approver = $user && ScheduleAccess::canApprove($user, $this->resource);
@@ -56,6 +57,7 @@ class ScheduleTransformer extends JsonResource
                 'user_id' => $scheduleUser->user_id,
                 'name' => $scheduleUser->user?->name,
                 'avatar_url' => $scheduleUser->user ? $this->avatarUrl($scheduleUser->user) : null,
+                'inactive' => (bool) $scheduleUser->user?->isInactive(),
                 'status' => $scheduleUser->status,
                 'description' => $scheduleUser->description,
                 // the owner (or update_status_schedule), once it started: this person did not come
@@ -72,6 +74,7 @@ class ScheduleTransformer extends JsonResource
             'user_id' => $scheduleUser->user_id,
             'name' => $scheduleUser->user?->name,
             'avatar_url' => $scheduleUser->user ? $this->avatarUrl($scheduleUser->user) : null,
+            'inactive' => (bool) $scheduleUser->user?->isInactive(),
             'cancelled_at' => $scheduleUser->cancelled_at?->toIso8601String(),
         ])->values();
 

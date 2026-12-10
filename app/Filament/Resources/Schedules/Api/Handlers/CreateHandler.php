@@ -58,6 +58,10 @@ class CreateHandler extends ApprovedHandler
         ]);
         $actor = $request->user();
 
+        // the owner (when booked for someone else) and participants: active, approved people
+        $owner = ScheduleAccess::ownerForCreate($actor, $data['user_id'] ?? null);
+        $this->refuseUnselectablePeople($data, $owner === (int) $actor->id ? null : $owner);
+
         return DB::transaction(function () use ($data, $actor, $slot) {
             // one booking at a time per slot: two people taking its last place at once
             if ($slot) {

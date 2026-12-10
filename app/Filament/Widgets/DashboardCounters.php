@@ -53,7 +53,8 @@ class DashboardCounters extends StatsOverviewWidget
         $stats = [];
 
         if ($user->can('approve_user')) {
-            $pendingUsers = User::query()->whereNull('approved_at')->count();
+            // still active: a rejected account (RejectUserAction) is inactive and waits no more
+            $pendingUsers = User::query()->whereNull('approved_at')->where('status', true)->count();
             $stats[] = Stat::make(__('Pending Users'), (string) $pendingUsers)
                 ->description($pendingUsers ? __('See who is waiting') : __('Nobody is waiting'))
                 ->descriptionIcon(Heroicon::ArrowRight)
@@ -61,7 +62,7 @@ class DashboardCounters extends StatsOverviewWidget
                 ->color($pendingUsers ? 'warning' : 'gray')
                 // the users list, filtered on the ones not approved yet (when they may open it)
                 ->url(UserResource::canViewAny()
-                    ? UserResource::getUrl('index', ['filters' => ['approved' => ['value' => '0']]])
+                    ? UserResource::getUrl('index', ['filters' => ['approved' => ['value' => '0'], 'status' => ['value' => '1']]])
                     : null);
         }
 

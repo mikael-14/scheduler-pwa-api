@@ -197,7 +197,7 @@
     "You may not approve this user or give one of these roles.": "Não pode aprovar este utilizador ou dar um destes grupos.",
     "User approved successfully": "Utilizador aprovado com sucesso",
     "Approve selected users": "Aprovar utilizadores selecionados",
-    "The chosen roles are assigned to every selected user that is not approved yet. Roles they already have are kept.": "Os grupos escolhidos são atribuídos a todos os utilizadores selecionados que ainda não estão aprovados. Os grupos que já têm mantêm-se.",
+    "The chosen roles are assigned to every selected user that is not approved yet and is active. Roles they already have are kept.": "Os grupos escolhidos são atribuídos a todos os utilizadores selecionados que ainda não estão aprovados e estão ativos. Os grupos que já têm mantêm-se.",
     ":count user(s) approved.": ":count utilizador(es) aprovado(s).",
     "Your account was approved": "A sua conta foi aprovada",
     "You can now use the scheduler.": "Já pode utilizar o agendador.",
@@ -653,5 +653,18 @@
     "Only pending schedules of the types you manage are rejected; the others are left as they are.": "Só são rejeitados os agendamentos pendentes dos tipos que gere; os outros ficam como estão.",
     "{0} Nothing was approved|{1} 1 schedule approved|[2,*] :count schedules approved": "{0} Nada foi aprovado|{1} 1 agendamento aprovado|[2,*] :count agendamentos aprovados",
     "{0} Nothing was rejected|{1} 1 schedule rejected|[2,*] :count schedules rejected": "{0} Nada foi rejeitado|{1} 1 agendamento rejeitado|[2,*] :count agendamentos rejeitados",
-    "{1} 1 was left as it is.|[2,*] :count were left as they are.": "{1} 1 ficou como estava.|[2,*] :count ficaram como estavam."
+    "{1} 1 was left as it is.|[2,*] :count were left as they are.": "{1} 1 ficou como estava.|[2,*] :count ficaram como estavam.",
+    "Reject :name": "Rejeitar :name",
+    "This person is inactive or not approved and cannot be put on a schedule.": "Esta pessoa está inativa ou não aprovada e não pode ser colocada num agendamento.",
+    "The account is deactivated and leaves the pending list. The user is not notified. To undo, turn \"Active\" back on in the user's form.": "A conta é desativada e sai da lista de pendentes. O utilizador não é notificado. Para anular, volte a ligar \"Ativo\" no formulário do utilizador.",
+    "Not rejected": "Não rejeitado",
+    "You may not reject this user.": "Não pode rejeitar este utilizador.",
+    "User rejected": "Utilizador rejeitado",
+    "Reject selected": "Rejeitar selecionados",
+    "Reject selected users": "Rejeitar utilizadores selecionados",
+    "Every selected user that is still waiting for approval is deactivated and leaves the pending list. Nobody is notified.": "Cada utilizador selecionado que ainda aguarda aprovação é desativado e sai da lista de pendentes. Ninguém é notificado.",
+    "Users rejected": "Utilizadores rejeitados",
+    "No users were rejected": "Nenhum utilizador foi rejeitado",
+    ":count user(s) rejected.": ":count utilizador(es) rejeitado(s).",
+    ":count skipped: already approved, already inactive or not yours to reject.": ":count ignorado(s): já aprovado(s), já inativo(s) ou sem permissão para rejeitar."
 }

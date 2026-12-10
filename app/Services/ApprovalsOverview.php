@@ -39,7 +39,7 @@ class ApprovalsOverview
 
         $pending = static::pendingQuery($user)
             ->when($chosen !== null, fn($query) => $query->whereIn('schedule_type_id', $chosen))
-            ->with(['user:id,name,avatar_url', 'schedule_type:id,name,color', 'schedule_users.user:id,name,avatar_url'])
+            ->with(['user:id,name,avatar_url,status', 'schedule_type:id,name,color', 'schedule_users.user:id,name,avatar_url,status'])
             ->orderBy('start')
             ->limit(self::LIMIT)
             ->get();
@@ -96,6 +96,8 @@ class ApprovalsOverview
             'schedule_type' => $schedule->schedule_type
                 ? $schedule->schedule_type->only(['id', 'name', 'color'])
                 : null,
+            // the slot (shift) it is booked on: the approvals screen lists it under that slot
+            'slot_id' => $schedule->schedule_type_slot_id,
             'participants' => $schedule->schedule_users
                 ->map(fn($su) => $su->user?->name)
                 ->filter()
@@ -184,7 +186,10 @@ class ApprovalsOverview
             ->all();
     }
 
-    /** Id, name and photo (as a full URL; null = the app shows initials), nothing else about the person. */
+    /**
+     * Id, name, photo (as a full URL; null = the app shows initials) and whether the account is
+     * inactive (deactivated or rejected), nothing else about the person.
+     */
     private static function person(?User $user): ?array
     {
         if (! $user) {
@@ -197,6 +202,7 @@ class ApprovalsOverview
             'id' => $user->id,
             'name' => $user->name,
             'avatar_url' => $avatar ? asset($avatar) : null,
+            'inactive' => $user->isInactive(),
         ];
     }
 }

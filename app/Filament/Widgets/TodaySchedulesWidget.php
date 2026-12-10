@@ -71,8 +71,8 @@ class TodaySchedulesWidget extends TableWidget
                     ->label(__('Type'))
                     // who: the owner and the people with them
                     ->description(function (Schedule $record) {
-                        $names = collect([$record->user?->name])
-                            ->merge($record->schedule_users->pluck('user.name'))
+                        $names = collect([$record->user?->display_name])
+                            ->merge($record->schedule_users->pluck('user.display_name'))
                             ->filter();
 
                         return $names->count() > 3

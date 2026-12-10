@@ -525,12 +525,29 @@ class ScheduleAccess
     }
 
     /**
-     * The admin panel's owner picker: on the primary type, only people who can book
+     * The admin panel's people pickers (owner, participants): active, approved accounts only, as
+     * the PWA offers (FormOptionsHandler). Inactive ones (deactivated or rejected: RejectUserAction)
+     * and those still waiting are left out. $keepId, the person already chosen, stays listed so
+     * an existing schedule still shows who is on it.
+     */
+    public static function scopeSelectablePeople(Builder $users, mixed $keepId = null): Builder
+    {
+        $table = $users->getModel()->getTable();
+
+        return $users->where(fn(Builder $q) => $q
+            ->where(fn(Builder $q) => $q->where("$table.status", true)->whereNotNull("$table.approved_at"))
+            ->when(filled($keepId), fn(Builder $q) => $q->orWhere($q->getModel()->getQualifiedKeyName(), (int) $keepId)));
+    }
+
+    /**
+     * The admin panel's owner picker (also scopeSelectablePeople): on the primary type, only people who can book
      * (`create_schedule`), as enforceOwnerCanBook refuses the others. The current owner stays
      * listed, so an existing schedule still shows who has it. Other types: everyone.
      */
     public static function scopePossibleOwners(Builder $users, mixed $typeId, mixed $currentOwnerId = null): Builder
     {
+        $users = static::scopeSelectablePeople($users, $currentOwnerId);
+
         if (! filled($typeId) || ! in_array((int) $typeId, static::primaryTypeIds(), true)) {
             return $users;
         }

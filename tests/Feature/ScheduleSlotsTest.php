@@ -207,6 +207,49 @@ class ScheduleSlotsTest extends TestCase
         $this->assertSame(1, Schedule::count());
     }
 
+    /**
+     * "This slot is full" is found after the schedule and its first participants are saved, inside
+     * the transaction: what they would have triggered (AppNotification: ShouldQueueAfterCommit) is
+     * dropped with the rollback. Real sending here (sync queue, array mailer), nothing faked.
+     */
+    public function test_a_booking_refused_because_the_slot_is_full_tells_nobody(): void
+    {
+        $slot = $this->slot($this->shiftType(), capacity: 3);
+        $approver = User::factory()->create(['approved_at' => now(), 'status' => true, 'email_notification' => true]);
+        foreach (static::onEveryType(['approve_schedule']) as $permission) {
+            $approver->givePermissionTo(Permission::firstOrCreate(['name' => $permission, 'guard_name' => 'web']));
+        }
+        [$olga, $rui, $ana, $teresa] = [$this->volunteer('Olga'), $this->volunteer('Rui'), $this->volunteer('Ana'), $this->volunteer('Teresa')];
+        $ana->update(['email_notification' => true]);
+        $mails = fn() => app('mailer')->getSymfonyTransport()->messages()->count();
+        $told = fn() => \Illuminate\Notifications\DatabaseNotification::count();
+        $logged = fn() => \App\Models\NotificationLog::count();
+
+        // control: a booking that goes through does tell people (so the test can see a leak)
+        Sanctum::actingAs($olga);
+        $this->postJson(self::URL, [
+            'schedule_type_id' => $slot->schedule_type_id, 'schedule_type_slot_id' => $slot->id,
+            'schedule_users' => [['user_id' => $rui->id]],
+        ])->assertOk();
+        $this->assertGreaterThan(0, $told(), 'a successful booking should notify someone');
+        [$toldBefore, $mailsBefore, $loggedBefore] = [$told(), $mails(), $logged()];
+        // (Ana already has the "all notifications" feed of that booking)
+        $anaBefore = $ana->notifications()->count();
+
+        // 2 of 3 places taken: Teresa with Ana would make 4
+        Sanctum::actingAs($teresa);
+        $this->postJson(self::URL, [
+            'schedule_type_id' => $slot->schedule_type_id, 'schedule_type_slot_id' => $slot->id,
+            'schedule_users' => [['user_id' => $ana->id]],
+        ])->assertStatus(422)->assertJsonValidationErrors('schedule_users');
+
+        $this->assertSame(1, Schedule::count());
+        $this->assertSame($toldBefore, $told(), 'in-app notifications for a schedule that was never saved');
+        $this->assertSame($mailsBefore, $mails(), 'emails for a schedule that was never saved');
+        $this->assertSame($loggedBefore, $logged(), 'delivery log entries for a schedule that was never saved');
+        $this->assertSame($anaBefore, $ana->notifications()->count());
+    }
+
     public function test_someone_who_only_joins_does_not_book_a_slot(): void
     {
         $this->take($this->externo(), $this->slot($this->shiftType()))->assertStatus(422);
