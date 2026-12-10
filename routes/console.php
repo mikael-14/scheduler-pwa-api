@@ -61,6 +61,14 @@ Schedule::command('notifications:remind')
     ->withoutOverlapping(10)
     ->when(fn() => (bool) config('reminders.enabled'));
 
+// Notifications older than 6 months and audits older than 2 years (config/archive.php, each can be
+// switched off) go to CSV files in storage/app/private, never served by the web server, and leave the table
+Schedule::command('records:archive')
+    ->dailyAt('03:45')
+    ->timezone(config('app.timezone'))
+    ->withoutOverlapping(60)
+    ->when(fn() => (bool) config('archive.enabled'));
+
 // The jobs monitor's records older than 7 days (Administração → Jobs)
 Schedule::command('filament-jobs-monitor:prune')
     ->dailyAt('03:30')

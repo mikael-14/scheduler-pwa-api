@@ -160,6 +160,14 @@ DB_PASSWORD_ROOT=                   # not used on the server
 
 QUEUE_WORK_VIA_SCHEDULER=true       # the cron also sends emails and pushes
 
+# Optional: archive of old records (see "Archive of old records" in 2.5). These are the defaults,
+# leave them out unless you want something else.
+ARCHIVE_ENABLED=true                # false: the nightly archive does not run at all
+ARCHIVE_NOTIFICATIONS=true          # false: notifications are never archived
+ARCHIVE_NOTIFICATIONS_KEEP_MONTHS=6 # months a notification stays in the app
+ARCHIVE_AUDITS=true                 # false: the change history is never archived
+ARCHIVE_AUDITS_KEEP_MONTHS=24       # months the change history stays in the admin panel
+
 MAIL_MAILER=smtp                    # a cPanel email account (Email Accounts → Connect Devices)
 MAIL_HOST=mail.example.pt
 MAIL_PORT=465
@@ -211,6 +219,29 @@ this cron job**.
 Photos up to 10 MB are accepted (the API shrinks them to avatar size), but PHP often refuses
 uploads over 2 MB before the API sees them. In **MultiPHP INI Editor**, pick the API's domain and
 set `upload_max_filesize` and `post_max_size` to `12M` (and `memory_limit` to at least `256M`).
+
+**Archive of old records.** Every night at 03:45 the same cron moves old rows out of the
+database into CSV files, so the tables do not grow forever:
+
+| What | Kept in the app | Files (inside `scheduler-api`) |
+|---|---|---|
+| Notifications | 6 months | `storage/app/private/notification-archive/notifications-2026-05.csv` |
+| Change history (audits) | 24 months | `storage/app/private/audit-archive/audits-2024-12.csv` |
+
+There is one file per month in which the rows were created. A month's file keeps growing until
+that whole month is past the retention period, so download a month only after that: notifications
+from May can be downloaded from the start of December. The files are outside `public`, so nobody
+can open them from the internet. To keep them:
+
+1. In File Manager, open the folder, select the files, **Compress** them, and **Download** the zip.
+2. Keep the zip somewhere safe: the files contain names, emails, IP addresses and what each person
+   changed.
+3. Delete the zip and the downloaded CSV files from the server.
+
+The first night after installing (or after updating to this version) archives everything older
+than the retention period at once, which can take a few minutes on a large database. The periods
+and on/off switches are the `ARCHIVE_*` settings in `.env` (2.4); after changing them, run
+`config:clear` once as described above.
 
 ### 2.6 PWA
 
