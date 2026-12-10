@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Services\AuditTags;
 use App\Models\SocialiteUser;
+use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Contracts\Translation\HasLocalePreference;
@@ -350,6 +351,22 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, Auditable
      * @return self
      */
     public static function findOrCreateFromSocialite(ProviderUser $socialiteUser, string $provider): self
+    {
+        // The browser can deliver the provider's callback twice at once. For an identity seen for the
+        // first time both requests find nothing and both create the account or link; the slower one
+        // hits a unique key, by when the faster one has written them: look again and use those.
+        for ($attempt = 1; ; $attempt++) {
+            try {
+                return self::findOrCreateFromSocialiteOnce($socialiteUser, $provider);
+            } catch (UniqueConstraintViolationException $e) {
+                if ($attempt >= 3) {
+                    throw $e;
+                }
+            }
+        }
+    }
+
+    private static function findOrCreateFromSocialiteOnce(ProviderUser $socialiteUser, string $provider): self
     {
         // 1. Check if this exact social account provider link already exists
         $socialRelation = SocialiteUser::where('provider', $provider)

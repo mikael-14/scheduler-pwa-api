@@ -134,6 +134,9 @@ class AuthController extends Controller
     /** How long the person has to finish signing in at the provider. */
     private const SOCIAL_STATE_MINUTES = 10;
 
+    /** How long a successful callback may be repeated by the browser (see repeatedCallback). */
+    private const REPEATED_CALLBACK_SECONDS = 60;
+
     /** How long a replaced token keeps working after a refresh. */
     private const REFRESH_GRACE_MINUTES = 5;
 
@@ -196,9 +199,14 @@ class AuthController extends Controller
             }
 
             $state = (string) $request->query('state');
+            $code = (string) $request->query('code');
             $issued = $state !== '' ? Cache::pull("social_state:{$state}") : null;
 
             if (! is_array($issued)) {
+                if ($repeat = $this->repeatedCallback($provider, $state, $code, $request)) {
+                    return $repeat;
+                }
+
                 throw new \RuntimeException('Missing, expired or reused OAuth state.');
             }
 
@@ -216,14 +224,75 @@ class AuthController extends Controller
 
             event(new Login('sanctum', $user, false));
 
-            $token = $user->createToken(DeviceName::fromRequest($request))->plainTextToken;
+            $newToken = $user->createToken(DeviceName::fromRequest($request));
 
-            return redirect()->away("{$pwaUrl}/auth/callback#token={$token}");
+            // Chrome on Android can send this same callback again a moment later (seen when it hands
+            // the page over to the installed PWA), and only that second answer reaches the person
+            if ($state !== '' && $code !== '') {
+                Cache::put($this->callbackKey($provider, $state), [
+                    'code' => hash('sha256', $code),
+                    'user_id' => $user->id,
+                ], now()->addSeconds(self::REPEATED_CALLBACK_SECONDS));
+            }
+
+            return redirect()->away("{$pwaUrl}/auth/callback#token={$newToken->plainTextToken}");
         } catch (\Throwable $e) {
-            Log::error('PWA Social Login Error: ' . $e->getMessage());
+            // Enough to tell why a sign-in failed, never the code, state or token themselves
+            Log::error('PWA Social Login Error: ' . $e->getMessage(), [
+                'provider' => $provider,
+                'exception' => $e::class,
+                // the provider refused or the person backed out (e.g. access_denied, interaction_required)
+                'provider_error' => $request->query('error'),
+                'provider_error_description' => $request->query('error_description'),
+                'provider_error_subtype' => $request->query('error_subtype'),
+                'has_code' => $request->filled('code'),
+                'has_state' => $request->filled('state'),
+                'device' => DeviceName::fromRequest($request),
+                'user_agent' => Str::limit((string) $request->userAgent(), 300, ''),
+                'referer' => Str::limit((string) $request->headers->get('referer'), 100, ''),
+            ]);
 
             return redirect()->away("{$pwaUrl}/login?error=auth_failed");
         }
+    }
+
+    private function callbackKey(string $provider, string $state): string
+    {
+        return "social_done:{$provider}:{$state}";
+    }
+
+    /**
+     * The same callback (same state and code) arriving again shortly after it signed someone in:
+     * the browser repeated the request, and only the repeat's answer reaches the person. The
+     * provider's code cannot be exchanged twice, so the account the first request found gets a
+     * new token. Once per callback.
+     */
+    private function repeatedCallback(string $provider, string $state, string $code, Request $request)
+    {
+        if ($state === '' || $code === '') {
+            return null;
+        }
+
+        $done = Cache::pull($this->callbackKey($provider, $state));
+        if (! is_array($done) || ! hash_equals($done['code'], hash('sha256', $code))) {
+            return null;
+        }
+
+        $user = User::find($done['user_id']);
+        if (! $user || ! $user->status) {
+            return null;
+        }
+
+        // The first request's token is left alone: the answer that reaches the person is normally this
+        // one, but if a browser ever kept the first, deleting its token would sign them straight out.
+        // An unused token just expires (sanctum.expiration).
+
+        // the sign-in itself was already recorded (authentication log) by the first request
+        $token = $user->createToken(DeviceName::fromRequest($request))->plainTextToken;
+
+        Log::info('PWA Social Login: repeated callback answered', ['provider' => $provider, 'user_id' => $user->id]);
+
+        return redirect()->away("{$this->pwaUrl()}/auth/callback#token={$token}");
     }
 
     /**
