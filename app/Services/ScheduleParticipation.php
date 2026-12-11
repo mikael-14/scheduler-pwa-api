@@ -4,9 +4,11 @@ namespace App\Services;
 
 use App\Enums\ScheduleStatus;
 use App\Models\Schedule;
+use App\Models\ScheduleTypeSlot;
 use App\Models\ScheduleUser;
 use App\Models\User;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 
 /**
  * Joining and leaving other people's schedules, for the API (PWA) and the admin panel. Who may do
@@ -24,6 +26,16 @@ class ScheduleParticipation
     public static function join(User $user, Schedule $schedule): ScheduleUser
     {
         return DB::transaction(function () use ($user, $schedule) {
+            // a slot (shift): one join at a time, and still a place once it is this one's turn. The
+            // check before (ScheduleAccess::canJoin) ran unlocked: two people taking the last place
+            // at once both passed it.
+            if ($schedule->schedule_type_slot_id) {
+                $slot = ScheduleTypeSlot::query()->whereKey($schedule->schedule_type_slot_id)->lockForUpdate()->first();
+                if ($slot?->isFull()) {
+                    throw ValidationException::withMessages(['schedule' => __('This slot is full.')]);
+                }
+            }
+
             $cancelled = $schedule->cancelled_schedule_users()->where('user_id', $user->id)->first();
 
             if ($cancelled) {

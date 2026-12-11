@@ -95,7 +95,14 @@ class UpdateHandler extends ApprovedHandler
             $schedule,
         );
 
-        return DB::transaction(function () use ($data, $actor, $schedule, $staff, $mayHandOver) {
+        return DB::transaction(function () use ($data, $actor, $schedule, $staff, $mayHandOver, $slot) {
+            // one change at a time per slot (as CreateHandler): two people moving onto its last place at
+            // once; the room is checked on save (ScheduleRulesValidator), now with the slot locked
+            $lockSlotId = $slot?->id ?? $schedule->schedule_type_slot_id;
+            if ($lockSlotId) {
+                \App\Models\ScheduleTypeSlot::query()->whereKey($lockSlotId)->lockForUpdate()->first();
+            }
+
             $originalStatus = $schedule->status;
 
             $schedule->fill(Arr::only($data, ['start', 'end', 'all_day', 'description', 'schedule_type_id']));

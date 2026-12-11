@@ -124,7 +124,14 @@ class ViewSchedule extends ViewRecord
                 ->requiresConfirmation()
                 ->modalDescription(__('You are going to take part in this schedule. Please do not arrive before the scheduled time.'))
                 ->action(function (Schedule $record) {
-                    ScheduleParticipation::join(Filament::auth()->user(), $record);
+                    try {
+                        ScheduleParticipation::join(Filament::auth()->user(), $record);
+                    } catch (\Illuminate\Validation\ValidationException $e) {
+                        // the last place was taken meanwhile (ScheduleParticipation::join)
+                        Notification::make()->title(collect($e->errors())->flatten()->first())->danger()->send();
+
+                        return;
+                    }
                     $record->load(['schedule_users', 'cancelled_schedule_users']);
                     Notification::make()->title(__('You joined this schedule'))
                         ->body(__('Please do not arrive before the scheduled time.'))
