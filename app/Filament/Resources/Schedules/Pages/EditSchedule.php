@@ -36,9 +36,13 @@ class EditSchedule extends EditRecord
     /** The participants in the form are saved after the schedule; the primary rule counts them already. */
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
-        return PrimaryScheduleRule::withCompanions(
-            collect($this->data['schedules'] ?? [])->pluck('user_id')->all(),
-            fn() => parent::handleRecordUpdate($record, $data)
+        // the slot it moves to (or stays on) locked while the room is checked on save
+        return \App\Services\ScheduleSlots::withSlotLocked(
+            $data['schedule_type_slot_id'] ?? $record->schedule_type_slot_id,
+            fn() => PrimaryScheduleRule::withCompanions(
+                collect($this->data['schedules'] ?? [])->pluck('user_id')->all(),
+                fn() => parent::handleRecordUpdate($record, $data)
+            )
         );
     }
 

@@ -26,15 +26,9 @@ class ScheduleParticipation
     public static function join(User $user, Schedule $schedule): ScheduleUser
     {
         return DB::transaction(function () use ($user, $schedule) {
-            // a slot (shift): one join at a time, and still a place once it is this one's turn. The
-            // check before (ScheduleAccess::canJoin) ran unlocked: two people taking the last place
-            // at once both passed it.
-            if ($schedule->schedule_type_slot_id) {
-                $slot = ScheduleTypeSlot::query()->whereKey($schedule->schedule_type_slot_id)->lockForUpdate()->first();
-                if ($slot?->isFull()) {
-                    throw ValidationException::withMessages(['schedule' => __('This slot is full.')]);
-                }
-            }
+            // the check before (ScheduleAccess::canJoin) ran unlocked: two people taking the last
+            // place at once both passed it
+            static::lockRoomOnSlot($schedule);
 
             $cancelled = $schedule->cancelled_schedule_users()->where('user_id', $user->id)->first();
 
@@ -123,9 +117,36 @@ class ScheduleParticipation
     }
 
     /** Admin panel: a cancelled participation put back, as if they joined again. */
+    /** Admin panel: a cancelled participant back on the schedule, only while its slot has room. */
     public static function restore(ScheduleUser $participant): void
     {
-        DB::transaction(fn() => $participant->restore());
+        DB::transaction(function () use ($participant) {
+            $schedule = Schedule::withTrashed()->find($participant->schedule_id);
+            if ($schedule) {
+                static::lockRoomOnSlot($schedule);
+            }
+
+            $participant->restore();
+        });
+    }
+
+    /**
+     * A slot (shift): locks it for the rest of the transaction, so people are added to it one at a
+     * time, and refuses when it has no place left (pending ones count too: ScheduleTypeSlot::isFull).
+     * Runs inside a transaction.
+     *
+     * @throws ValidationException when the slot is full
+     */
+    private static function lockRoomOnSlot(Schedule $schedule): void
+    {
+        if (! $schedule->schedule_type_slot_id) {
+            return;
+        }
+
+        $slot = ScheduleTypeSlot::query()->whereKey($schedule->schedule_type_slot_id)->lockForUpdate()->first();
+        if ($slot?->isFull()) {
+            throw ValidationException::withMessages(['schedule' => __('This slot is full.')]);
+        }
     }
 
     /** Admin panel: a cancelled participation removed from the schedule for good (audited). */

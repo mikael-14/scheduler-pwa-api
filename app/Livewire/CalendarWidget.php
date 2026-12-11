@@ -82,10 +82,14 @@ class CalendarWidget extends FullCalendarWidget
                 // also reached by drag / resize requests: only who may edit it (SchedulePolicy::update)
                 ->authorize(fn(?Schedule $record) => $record && Gate::allows('update', $record))
                 // as the Edit page: the participants in the form count for the primary rule already
-                ->using(fn(Schedule $record, array $data, $action) => \App\Services\PrimaryScheduleRule::withCompanions(
-                    static::participantIds($action->getRawData()),
-                    // on a type with slots the hours are not in the form: the picked slot's times
-                    fn() => $record->update(\App\Services\ScheduleSlots::withSlotTimes($data)),
+                // as the Edit page: the slot it moves to (or stays on) locked while the room is checked
+                ->using(fn(Schedule $record, array $data, $action) => \App\Services\ScheduleSlots::withSlotLocked(
+                    $data['schedule_type_slot_id'] ?? $record->schedule_type_slot_id,
+                    fn() => \App\Services\PrimaryScheduleRule::withCompanions(
+                        static::participantIds($action->getRawData()),
+                        // on a type with slots the hours are not in the form: the picked slot's times
+                        fn() => $record->update(\App\Services\ScheduleSlots::withSlotTimes($data)),
+                    )
                 ))
                 ->schema([
                     Grid::make(2)

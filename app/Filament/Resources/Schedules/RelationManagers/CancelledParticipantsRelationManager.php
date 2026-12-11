@@ -83,7 +83,14 @@ class CancelledParticipantsRelationManager extends RelationManager
                     ->visible(fn() => self::mayManageCancelled($this->getOwnerRecord()))
                     ->action(function (ScheduleUser $record) {
                         abort_unless(self::mayManageCancelled($this->getOwnerRecord()), 403);
-                        ScheduleParticipation::restore($record);
+                        try {
+                            ScheduleParticipation::restore($record);
+                        } catch (\Illuminate\Validation\ValidationException $e) {
+                            // the slot is full, or the primary rule refuses: shown, nothing changes
+                            Notification::make()->title(collect($e->errors())->flatten()->first())->danger()->send();
+
+                            return;
+                        }
                         Notification::make()->title(__('Participant restored'))->success()->send();
                     }),
                 Action::make('removeForGood')

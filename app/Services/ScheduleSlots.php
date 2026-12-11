@@ -58,6 +58,27 @@ class ScheduleSlots
     }
 
     /**
+     * Runs $save in a transaction with the slot locked (none: just the transaction). Whatever
+     * checks the slot's room inside it (ScheduleRulesValidator on save, ScheduleParticipation)
+     * sees the places others took meanwhile: two people onto its last place at once are checked
+     * one after the other.
+     *
+     * @template T
+     * @param  callable(): T  $save
+     * @return T
+     */
+    public static function withSlotLocked(int|string|null $slotId, callable $save): mixed
+    {
+        return DB::transaction(function () use ($slotId, $save) {
+            if (filled($slotId)) {
+                ScheduleTypeSlot::query()->whereKey($slotId)->lockForUpdate()->first();
+            }
+
+            return $save();
+        });
+    }
+
+    /**
      * Admin panel (create page, calendar modal): the slot picked in the schedule form, for its
      * owner (someone else only with create_any_schedule). Null when no slot was picked.
      */
