@@ -83,6 +83,12 @@ class PaginationHandler extends ApprovedHandler
     #[QueryParameter('filter[person]', description: 'User ids, comma separated: schedules they own or take part in', type: 'string', example: '3,7')]
     public function handler()
     {
+        // the window's dates are parsed in the filters below: anything else is a 422, not a 500
+        request()->validate([
+            'filter.start_from' => ['sometimes', 'date'],
+            'filter.start_to' => ['sometimes', 'date'],
+        ]);
+
         $perPage = min(max((int) request()->query('per_page', 25), 1), self::MAX_PER_PAGE);
 
         $query = ScheduleAccess::scopeVisible(static::getEloquentQuery(), request()->user())
