@@ -3,7 +3,9 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Rules\PushEndpoint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Laravel\Sanctum\Sanctum;
 use Tests\TestCase;
 
 /** The service worker swaps a push subscription the browser replaced, with nobody signed in. */
@@ -88,5 +90,55 @@ class PushSubscriptionRenewTest extends TestCase
         $this->postJson(self::URL, $this->payload('https://push.example/old', 'not an address'))
             ->assertUnprocessable()
             ->assertJsonValidationErrors('endpoint');
+    }
+
+    /**
+     * The server POSTs every push to the endpoint: only https addresses of known push services, never
+     * an internal host or another port (a way to make the server call them, or to scan them).
+     */
+    public function test_an_endpoint_must_be_a_known_push_service(): void
+    {
+        foreach ([
+            'https://fcm.googleapis.com/fcm/send/abc',
+            'https://updates.push.services.mozilla.com/wpush/v2/abc',
+            'https://wns2-par02p.notify.windows.com/w/?token=abc',
+            'https://web.push.apple.com/abc',
+        ] as $endpoint) {
+            $this->assertTrue(PushEndpoint::allows($endpoint), $endpoint);
+        }
+
+        foreach ([
+            'http://fcm.googleapis.com/fcm/send/abc',
+            'https://fcm.googleapis.com:8443/fcm/send/abc',
+            'https://user:pw@fcm.googleapis.com/x',
+            'https://fcm.googleapis.com.evil.example/x',
+            'https://evilfcm.googleapis.com/x',
+            'https://push.services.mozilla.com/x',
+            'https://127.0.0.1/x',
+            'https://localhost/x',
+            'https://169.254.169.254/latest',
+            'file:///etc/passwd',
+        ] as $endpoint) {
+            $this->assertFalse(PushEndpoint::allows($endpoint), $endpoint);
+        }
+    }
+
+    public function test_subscribing_or_renewing_to_another_address_is_refused_and_never_pushed_to(): void
+    {
+        $user = User::factory()->create(['approved_at' => now(), 'status' => true]);
+        $user->updatePushSubscription('https://push.example/old', 'key', 'auth');
+
+        $this->postJson(self::URL, $this->payload('https://push.example/old', 'http://127.0.0.1:6379/'))
+            ->assertUnprocessable()->assertJsonValidationErrors('endpoint');
+
+        Sanctum::actingAs($user);
+        $this->postJson('/api/pwa/subscribe', ['endpoint' => 'https://10.0.0.5/hook', 'keys' => ['p256dh' => 'k', 'auth' => 'a']])
+            ->assertUnprocessable()->assertJsonValidationErrors('endpoint');
+        $this->postJson('/api/pwa/subscribe', ['endpoint' => ['array'], 'keys' => ['p256dh' => 'k', 'auth' => 'a']])
+            ->assertUnprocessable();
+
+        // saved before the check existed: kept, but never pushed to
+        $user->pushSubscriptions()->create(['endpoint' => 'https://10.0.0.5/hook', 'public_key' => 'k', 'auth_token' => 'a']);
+        $this->assertSame(['https://push.example/old'], $user->routeNotificationForWebPush()->pluck('endpoint')->all());
     }
 }

@@ -33,6 +33,22 @@ return [
     'database_connection' => env('WEBPUSH_DB_CONNECTION', env('DB_CONNECTION', 'mysql')),
 
     /**
+     * The push services a subscription may point at (App\Rules\PushEndpoint). The server POSTs to a
+     * subscription's endpoint, so an address anywhere else (an internal host, a port scan) is
+     * refused when subscribing and never pushed to. `*.` matches any subdomain. Chrome, Edge (FCM
+     * and WNS), Firefox, Safari and the browsers built on them. More, comma separated, in
+     * WEBPUSH_EXTRA_ENDPOINT_HOSTS.
+     */
+    'endpoint_hosts' => array_values(array_filter(array_map('trim', [
+        'fcm.googleapis.com',
+        'android.googleapis.com',
+        '*.push.services.mozilla.com',
+        '*.notify.windows.com',
+        '*.push.apple.com',
+        ...explode(',', (string) env('WEBPUSH_EXTRA_ENDPOINT_HOSTS', '')),
+    ]))),
+
+    /**
      * The Guzzle client options used by Minishlink\WebPush.
      */
     'client_options' => [],

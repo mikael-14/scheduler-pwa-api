@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Notifications\EmailChangedNotice;
+use App\Notifications\PwaConfirmEmailChange;
 use App\Support\AvatarImage;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
@@ -202,11 +203,20 @@ class UserController extends Controller
         }
         unset($data['current_password']);
 
+        // A confirmed address is only replaced once the new one is confirmed too: a link goes to
+        // the new address and the account takes it when the link is opened (PwaConfirmEmailChange).
+        // Otherwise anyone could put an address they do not own on their account and wait for its
+        // owner to sign in with Google (User::claimWithVerifiedEmail). An address never confirmed
+        // (a typo at sign-up) changes at once and must be confirmed before the API opens.
+        $pendingEmail = $emailChanged && $user->hasVerifiedEmail() ? $data['email'] : null;
+        if ($pendingEmail !== null) {
+            unset($data['email']);
+        }
+
         $oldEmail = $user->email;
         $user->fill($data);
 
-        // A new address must be confirmed again before the rest of the API opens
-        if ($emailChanged) {
+        if ($emailChanged && $pendingEmail === null) {
             $user->email_verified_at = null;
         }
 
@@ -220,11 +230,29 @@ class UserController extends Controller
                 ->delete();
         }
 
-        if ($emailChanged) {
+        if ($pendingEmail !== null) {
+            $this->sendEmailChangeLink($user, $pendingEmail);
+        } elseif ($emailChanged) {
             $this->announceEmailChange($user, $oldEmail);
         }
 
-        return response()->json(['message' => __('User updated successfully.'), 'user' => $this->present($user->fresh())]);
+        return response()->json([
+            'message' => __('User updated successfully.'),
+            'user' => $this->present($user->fresh()),
+            // the new address waiting for its link to be opened (the account keeps its email till then)
+            'pending_email' => $pendingEmail,
+        ]);
+    }
+
+    /** The confirmation link goes to the new address. Best effort, like the other emails. */
+    private function sendEmailChangeLink(User $user, string $newEmail): void
+    {
+        try {
+            Notification::route('mail', $newEmail)
+                ->notify((new PwaConfirmEmailChange($user, $newEmail))->locale($user->preferredLocale()));
+        } catch (\Throwable $e) {
+            Log::error('Could not send the email change link: ' . $e->getMessage());
+        }
     }
 
     private function changesEmail(Request $request, User $user): bool

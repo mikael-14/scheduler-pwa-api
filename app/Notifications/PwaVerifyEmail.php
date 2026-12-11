@@ -21,31 +21,40 @@ class PwaVerifyEmail extends Notification
         return ['mail'];
     }
 
-    /** The PWA link: id, hash of the email, expiry and signature of the API route. */
-    public static function urlFor(object $notifiable): string
+    /**
+     * The PWA link: id, hash of the email, expiry and signature of the API route.
+     * With $newEmail it confirms an email change instead (PwaConfirmEmailChange): the new address
+     * is part of what is signed, and the account takes it only when the link is opened.
+     */
+    public static function urlFor(object $notifiable, ?string $newEmail = null): string
     {
         $minutes = (int) config('auth.verification.expire', 60);
+        $params = [
+            'id' => $notifiable->getKey(),
+            'hash' => sha1($notifiable->getEmailForVerification()),
+        ];
+        if ($newEmail !== null) {
+            $params['email'] = $newEmail;
+        }
 
         // relative: the API checks it with hasValidRelativeSignature(), so a proxy or another
         // host name in front of the API cannot break it
         $signed = URL::temporarySignedRoute(
             'api.verification.verify',
             Carbon::now()->addMinutes($minutes),
-            [
-                'id' => $notifiable->getKey(),
-                'hash' => sha1($notifiable->getEmailForVerification()),
-            ],
+            $params,
             absolute: false,
         );
 
         parse_str((string) parse_url($signed, PHP_URL_QUERY), $query);
 
-        return rtrim((string) config('app.pwa_url'), '/') . '/verify-email?' . http_build_query([
+        return rtrim((string) config('app.pwa_url'), '/') . '/verify-email?' . http_build_query(array_filter([
             'id' => $notifiable->getKey(),
-            'hash' => sha1($notifiable->getEmailForVerification()),
+            'hash' => $params['hash'],
+            'email' => $newEmail,
             'expires' => $query['expires'] ?? '',
             'signature' => $query['signature'] ?? '',
-        ]);
+        ], fn($value) => $value !== null));
     }
 
     public function toMail(object $notifiable): MailMessage

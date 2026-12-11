@@ -135,10 +135,15 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, Auditable
         return $this->locale ?: config('app.locale');
     }
 
-    /** Pushes go only to devices still reachable, not to subscriptions marked expired (App\Models\PushSubscription). */
+    /**
+     * Pushes go only to devices still reachable, not to subscriptions marked expired (App\Models\PushSubscription),
+     * and only to known push services (App\Rules\PushEndpoint), also for subscriptions saved before that check.
+     */
     public function routeNotificationForWebPush(): \Illuminate\Database\Eloquent\Collection
     {
-        return $this->pushSubscriptions()->live()->get();
+        return $this->pushSubscriptions()->live()->get()
+            ->filter(fn($subscription) => \App\Rules\PushEndpoint::allows((string) $subscription->endpoint))
+            ->values();
     }
 
     public function socialiteUsers()
@@ -277,6 +282,9 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, Auditable
      * person: someone can register with another person's address and wait for them to sign in
      * with Google ("pre-hijacking"). So that password is erased and every device signed out
      * (the owner can set a new one with "Forgot password"), then the email counts as verified.
+     * The same goes for Google / Facebook sign-ins already linked to it: someone can sign up with
+     * their own Google, change the email to another person's and wait. So every way in that did
+     * not prove this address goes: the password, the linked sign-ins and every device's token.
      * An account whose email is already verified is left as it is.
      */
     public function claimWithVerifiedEmail(): void
@@ -285,12 +293,26 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, Auditable
             return;
         }
 
-        if ($this->password !== null) {
-            $this->forceFill(['password' => null, 'remember_token' => Str::random(60)]);
-            $this->tokens()->delete();
-        }
+        $this->forceFill(['password' => null, 'remember_token' => Str::random(60)]);
+        // the caller links the provider that just proved the email, after this
+        $this->dropUnprovenSignIns();
 
         $this->forceFill(['email_verified_at' => $this->freshTimestamp()])->save();
+    }
+
+    /**
+     * Whoever proves an email that was never confirmed (a provider vouching for it, a password reset
+     * link) is its owner, and the other ways into the account were not proved: the Google / Facebook
+     * sign-ins linked to it and every device's token go. Nothing happens to a confirmed email.
+     */
+    public function dropUnprovenSignIns(): void
+    {
+        if ($this->hasVerifiedEmail()) {
+            return;
+        }
+
+        $this->socialiteUsers()->forceDelete();
+        $this->tokens()->delete();
     }
 
     /**

@@ -53,6 +53,10 @@ class PasswordResetController extends Controller
         ]);
 
         $status = Password::broker()->reset($data, function (User $user, string $password) {
+            // the link proves this address for the first time: Google / Facebook sign-ins linked
+            // before nobody proved, so they go (User::dropUnprovenSignIns)
+            $user->dropUnprovenSignIns();
+
             $user->forceFill([
                 'password' => Hash::make($password),
                 'remember_token' => Str::random(60),

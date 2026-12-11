@@ -57,6 +57,72 @@ class SocialLoginApiTest extends TestCase
         return $query['state'];
     }
 
+    /**
+     * The PWA's nonce goes back with the token, also on a repeated callback, so the PWA can refuse a
+     * #token=... link it did not start (someone else's token: a sign-in into the wrong account).
+     */
+    public function test_the_pwas_nonce_comes_back_with_the_token(): void
+    {
+        $nonce = str_repeat('aB3_-', 5);
+        $this->fakeProvider();
+        $url = $this->getJson('/api/auth/google/redirect?nonce=' . $nonce)->assertOk()->json('url');
+        parse_str(parse_url($url, PHP_URL_QUERY), $query);
+        $this->fakeProvider($this->providerUser());
+        $callback = "/api/auth/google/callback?state={$query['state']}&code=abc";
+
+        foreach ([$this->get($callback), $this->get($callback)] as $response) {
+            $location = $response->assertRedirectContains('/auth/callback#token=')->headers->get('Location');
+            parse_str(parse_url($location, PHP_URL_FRAGMENT), $fragment);
+            $this->assertSame($nonce, $fragment['nonce']);
+            $this->withToken($fragment['token'])->getJson('/api/user')->assertOk();
+        }
+    }
+
+    public function test_without_a_nonce_the_token_comes_alone_and_a_malformed_nonce_is_refused(): void
+    {
+        $state = $this->issueState();
+        $this->fakeProvider($this->providerUser());
+        $location = $this->get("/api/auth/google/callback?state={$state}&code=abc")->headers->get('Location');
+        $this->assertStringNotContainsString('nonce=', $location);
+
+        $this->getJson('/api/auth/google/redirect?nonce=short')->assertStatus(400);
+        $this->getJson('/api/auth/google/redirect?nonce=' . urlencode(str_repeat('a', 20) . '#x'))->assertStatus(400);
+    }
+
+    /**
+     * Someone signs up with their own Google, then puts another person's address on the account. That
+     * change now waits for the new address to confirm it (UserController); and should an account
+     * carry an unconfirmed address with a Google sign-in linked anyway (Google does not vouch for
+     * every address), the owner signing in with Google takes it over alone.
+     */
+    public function test_a_google_sign_in_linked_to_an_unconfirmed_address_is_dropped_when_its_owner_signs_in(): void
+    {
+        // the attacker's Google, linked to an account whose (unconfirmed) address is the victim's
+        $state = $this->issueState();
+        $this->fakeProvider($this->providerUser(['id' => 'g-attacker', 'email' => 'victim@example.com', 'raw' => ['email_verified' => false]]));
+        $this->get("/api/auth/google/callback?state={$state}&code=abc")->assertRedirectContains('/auth/callback#token=');
+        $account = User::where('email', 'victim@example.com')->firstOrFail();
+        $this->assertFalse($account->hasVerifiedEmail());
+
+        // the real owner signs in with Google, which vouches for the address
+        $state = $this->issueState();
+        $this->fakeProvider($this->providerUser(['id' => 'g-victim', 'email' => 'victim@example.com']));
+        $location = $this->get("/api/auth/google/callback?state={$state}&code=def")->assertRedirectContains('/auth/callback#token=')->headers->get('Location');
+
+        $account->refresh();
+        $this->assertTrue($account->hasVerifiedEmail());
+        $this->assertSame(['g-victim'], $account->socialiteUsers()->pluck('provider_id')->all());
+        // only the owner's new token is left
+        $this->assertSame(1, $account->tokens()->count());
+        $this->withToken(explode('#token=', $location)[1])->getJson('/api/user')->assertOk();
+
+        // the attacker's Google no longer opens it
+        $state = $this->issueState();
+        $this->fakeProvider($this->providerUser(['id' => 'g-attacker', 'email' => 'attacker@example.com']));
+        $this->get("/api/auth/google/callback?state={$state}&code=ghi")->assertRedirectContains('/auth/callback#token=');
+        $this->assertNotSame($account->id, SocialiteUser::where('provider_id', 'g-attacker')->value('user_id'));
+    }
+
     public function test_redirect_issues_a_state_and_rejects_unknown_providers(): void
     {
         $state = $this->issueState();

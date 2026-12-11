@@ -49,7 +49,8 @@ Route::prefix('auth')->group(function () {
 Route::post('/pwa/subscription/renew', function (Request $request) {
     $data = $request->validate([
         'old_endpoint' => 'required|string|max:2000',
-        'endpoint'     => 'required|string|url|max:2000',
+        // only a known push service: the server POSTs every push to this address
+        'endpoint'     => ['required', 'string', 'max:2000', new \App\Rules\PushEndpoint()],
         'keys.auth'    => 'required|string|max:255',
         'keys.p256dh'  => 'required|string|max:255',
     ]);
@@ -93,9 +94,10 @@ Route::middleware(['auth:sanctum', 'active', 'approved'])->group(function () {
 
     Route::post('/pwa/subscribe', function (Request $request) {
         $request->validate([
-            'endpoint'    => 'required',
-            'keys.auth'   => 'required',
-            'keys.p256dh' => 'required'
+            // only a known push service: the server POSTs every push to this address
+            'endpoint'    => ['required', 'string', 'max:2000', new \App\Rules\PushEndpoint()],
+            'keys.auth'   => 'required|string|max:255',
+            'keys.p256dh' => 'required|string|max:255',
         ]);
 
         // This updates or creates the subscription for the logged-in user
@@ -115,7 +117,7 @@ Route::middleware(['auth:sanctum', 'active', 'approved'])->group(function () {
     });
 
     Route::delete('/pwa/subscribe', function (Request $request) {
-        $request->validate(['endpoint' => 'required']);
+        $request->validate(['endpoint' => 'required|string|max:2000']);
 
         $request->user()->deletePushSubscription($request->endpoint);
 

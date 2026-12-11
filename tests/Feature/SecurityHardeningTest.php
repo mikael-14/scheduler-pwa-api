@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Models\User;
 use App\Notifications\EmailChangedNotice;
+use App\Notifications\PwaConfirmEmailChange;
 use App\Notifications\PwaVerifyEmail;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -310,7 +311,23 @@ class SecurityHardeningTest extends TestCase
         $this->patchJson('/api/user', ['name' => 'Renamed', 'email' => 'me@example.com'])->assertOk();
     }
 
-    public function test_a_changed_email_warns_the_old_address_and_must_be_confirmed(): void
+    /** The emailed link confirming a new address, as the PWA posts it back (email, expires, signature). */
+    private function changeEmailPath(User $user, string $newEmail): string
+    {
+        parse_str(parse_url(PwaVerifyEmail::urlFor($user, $newEmail), PHP_URL_QUERY), $q);
+        $this->assertSame($newEmail, $q['email']);
+
+        return "/api/auth/email/verify/{$q['id']}/{$q['hash']}?" . http_build_query(
+            ['email' => $q['email'], 'expires' => $q['expires'], 'signature' => $q['signature']], '', '&', PHP_QUERY_RFC3986
+        );
+    }
+
+    /**
+     * A confirmed address is only replaced once the new one confirms it: otherwise someone could put
+     * another person's address on their own account (signed up with their own Google) and wait for
+     * that person to sign in with Google into it.
+     */
+    public function test_a_confirmed_email_changes_only_once_the_new_address_confirms_it(): void
     {
         Notification::fake();
         $user = $this->user(['email' => 'me@example.com', 'password' => Hash::make('my-own-pw')]);
@@ -318,15 +335,96 @@ class SecurityHardeningTest extends TestCase
         $current = $user->createToken('this device');
 
         $this->withHeader('Authorization', 'Bearer ' . $current->plainTextToken)
-            ->patchJson('/api/user', ['email' => 'new@example.com', 'current_password' => 'my-own-pw'])
+            ->patchJson('/api/user', ['email' => 'new+tag@example.com', 'current_password' => 'my-own-pw'])
             ->assertOk()
-            ->assertJsonPath('user.email', 'new@example.com')
-            ->assertJsonPath('user.email_verified_at', null);
+            ->assertJsonPath('user.email', 'me@example.com')
+            ->assertJsonPath('pending_email', 'new+tag@example.com');
 
         $user->refresh();
-        Notification::assertSentOnDemand(EmailChangedNotice::class, fn($n, $channels, $notifiable) => $notifiable->routes['mail'] === 'me@example.com');
-        Notification::assertSentTo($user, PwaVerifyEmail::class);
+        $this->assertSame('me@example.com', $user->email);
+        $this->assertTrue($user->hasVerifiedEmail());
         $this->assertSame(['this device'], $user->tokens()->pluck('name')->all());
+        Notification::assertSentOnDemand(PwaConfirmEmailChange::class, fn($n, $channels, $notifiable) => $notifiable->routes['mail'] === 'new+tag@example.com');
+        Notification::assertNotSentTo($user, PwaVerifyEmail::class);
+
+        // the link from the new address, opened without signing in
+        $path = $this->changeEmailPath($user, 'new+tag@example.com');
+        $this->postJson($path)->assertOk()->assertJsonPath('verified', true);
+
+        $user->refresh();
+        $this->assertSame('new+tag@example.com', $user->email);
+        $this->assertTrue($user->hasVerifiedEmail());
+        Notification::assertSentOnDemand(EmailChangedNotice::class, fn($n, $channels, $notifiable) => $notifiable->routes['mail'] === 'me@example.com');
+
+        // opened again: harmless
+        $this->postJson($path)->assertOk();
+    }
+
+    public function test_an_email_change_link_is_refused_when_forged_or_the_address_was_taken(): void
+    {
+        $user = $this->user(['email' => 'me@example.com']);
+        $path = $this->changeEmailPath($user, 'new@example.com');
+
+        // another address in a link signed for this one
+        $this->postJson(str_replace('new%40example.com', 'thief%40example.com', $path))->assertStatus(403);
+
+        // taken by someone else meanwhile
+        $this->user(['email' => 'new@example.com']);
+        $this->postJson($path)->assertStatus(422)->assertJsonPath('code', 'email_taken');
+
+        $this->assertSame('me@example.com', $user->fresh()->email);
+    }
+
+    public function test_an_address_never_confirmed_changes_at_once_and_must_be_confirmed(): void
+    {
+        // a typo at sign-up, fixed on the PWA's "confirm your email" screen
+        Notification::fake();
+        $user = $this->user(['email' => 'typo@example.con', 'email_verified_at' => null, 'password' => Hash::make('my-own-pw')]);
+        Sanctum::actingAs($user);
+
+        $this->patchJson('/api/user', ['email' => 'right@example.com', 'current_password' => 'my-own-pw'])
+            ->assertOk()
+            ->assertJsonPath('user.email', 'right@example.com')
+            ->assertJsonPath('user.email_verified_at', null)
+            ->assertJsonPath('pending_email', null);
+
+        Notification::assertSentTo($user, PwaVerifyEmail::class);
+    }
+
+    public function test_a_password_reset_drops_sign_ins_nobody_proved(): void
+    {
+        $user = $this->user(['email_verified_at' => null]);
+        $user->socialiteUsers()->create(['provider' => 'google', 'provider_id' => 'g-someone-else']);
+        $user->createToken('someone else');
+        $token = Password::broker()->createToken($user);
+
+        $this->postJson('/api/auth/reset-password', [
+            'token' => $token,
+            'email' => $user->email,
+            'password' => 'brand-new-1',
+            'password_confirmation' => 'brand-new-1',
+        ])->assertOk();
+
+        $this->assertSame(0, $user->socialiteUsers()->count());
+        $this->assertSame(0, $user->tokens()->count());
+    }
+
+    public function test_the_admin_panels_password_reset_also_proves_the_email(): void
+    {
+        // Filament's reset fires the same event, without touching the email itself
+        $user = $this->user(['email_verified_at' => null]);
+        $user->socialiteUsers()->create(['provider' => 'google', 'provider_id' => 'g-someone-else']);
+
+        event(new \Illuminate\Auth\Events\PasswordReset($user));
+
+        $this->assertTrue($user->fresh()->hasVerifiedEmail());
+        $this->assertSame(0, $user->socialiteUsers()->count());
+
+        // a confirmed account keeps its sign-ins
+        $confirmed = $this->user();
+        $confirmed->socialiteUsers()->create(['provider' => 'google', 'provider_id' => 'g-mine']);
+        event(new \Illuminate\Auth\Events\PasswordReset($confirmed));
+        $this->assertSame(1, $confirmed->socialiteUsers()->count());
     }
 
     // ---- headers and CORS -----------------------------------------------------------------

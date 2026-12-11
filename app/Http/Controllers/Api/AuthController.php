@@ -177,8 +177,16 @@ class AuthController extends Controller
             return response()->json(['error' => __('Unsupported provider')], 400);
         }
 
+        // The PWA's own random value, kept on the device that starts the sign-in and handed back with
+        // the token: the PWA only accepts a token that comes with it, so a link carrying someone
+        // else's token (#token=...) cannot sign a person into the wrong account
+        $nonce = (string) $request->query('nonce', '');
+        if ($nonce !== '' && ! preg_match('/^[A-Za-z0-9_-]{16,128}$/', $nonce)) {
+            return response()->json(['error' => __('Invalid sign-in request.')], 400);
+        }
+
         $state = Str::random(40);
-        Cache::put("social_state:{$state}", ['locale' => app()->getLocale()], now()->addMinutes(self::SOCIAL_STATE_MINUTES));
+        Cache::put("social_state:{$state}", ['locale' => app()->getLocale(), 'nonce' => $nonce], now()->addMinutes(self::SOCIAL_STATE_MINUTES));
 
         $url = $this->socialDriver($provider)->with(['state' => $state])->redirect()->getTargetUrl();
 
@@ -232,10 +240,11 @@ class AuthController extends Controller
                 Cache::put($this->callbackKey($provider, $state), [
                     'code' => hash('sha256', $code),
                     'user_id' => $user->id,
+                    'nonce' => $issued['nonce'] ?? '',
                 ], now()->addSeconds(self::REPEATED_CALLBACK_SECONDS));
             }
 
-            return redirect()->away("{$pwaUrl}/auth/callback#token={$newToken->plainTextToken}");
+            return redirect()->away($this->pwaCallbackUrl($newToken->plainTextToken, $issued['nonce'] ?? ''));
         } catch (\Throwable $e) {
             // Enough to tell why a sign-in failed, never the code, state or token themselves
             Log::error('PWA Social Login Error: ' . $e->getMessage(), [
@@ -292,7 +301,14 @@ class AuthController extends Controller
 
         Log::info('PWA Social Login: repeated callback answered', ['provider' => $provider, 'user_id' => $user->id]);
 
-        return redirect()->away("{$this->pwaUrl()}/auth/callback#token={$token}");
+        return redirect()->away($this->pwaCallbackUrl($token, $done['nonce'] ?? ''));
+    }
+
+    /** The PWA's callback screen, with the token (and the PWA's nonce) in the fragment. */
+    private function pwaCallbackUrl(string $token, string $nonce): string
+    {
+        // both are URL-safe as they are (a Sanctum token "id|secret"; the nonce checked on the way in)
+        return "{$this->pwaUrl()}/auth/callback#token={$token}" . ($nonce !== '' ? "&nonce={$nonce}" : '');
     }
 
     /**
