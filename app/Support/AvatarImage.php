@@ -12,6 +12,12 @@ use Illuminate\Validation\ValidationException;
  */
 class AvatarImage
 {
+    /** What a profile photo may be, judged by its content (app and admin panel alike). */
+    public const MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+
+    /** Largest photo accepted, in KB. */
+    public const MAX_KB = 10240;
+
     /** Longest side of the stored photo, in pixels (enough for high-density screens). */
     private const MAX_SIDE = 512;
 

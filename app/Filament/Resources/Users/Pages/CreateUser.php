@@ -8,7 +8,6 @@ use App\Services\RoleAssignment;
 use App\Models\User;
 use Filament\Actions;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\FileUpload;
 use Filament\Resources\Pages\CreateRecord;
 use Illuminate\Support\Facades\Hash;
 use Filament\Forms\Components\TextInput;
@@ -34,14 +33,8 @@ class CreateUser extends CreateRecord
             ->schema([
                 Section::make()
                     ->schema([
-                        FileUpload::make('avatar_url')
-                            ->label(__('Avatar'))
-                            ->image()
-                            ->avatar()
-                            ->disk('public') // Explicitly use the public disk
-                            ->directory('avatars')
-                            ->visibility('public') // Ensure the file is saved with public visibility
-                            ->imageEditor(),
+                        // photos only, re-encoded (as the profile page and the app)
+                        \App\Filament\Forms\AvatarUpload::make(),
                         TextInput::make('name')
                             ->label(__('Username'))
                             ->required(),

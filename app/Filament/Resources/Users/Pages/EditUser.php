@@ -12,7 +12,6 @@ use Filament\Actions\DeleteAction;
 use Filament\Actions\RestoreAction;
 use Filament\Actions\ViewAction;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
 use Filament\Forms\Components\Toggle;
@@ -112,14 +111,8 @@ class EditUser extends EditRecord
                         Section::make()
                             ->heading(__('User data'))
                             ->schema([
-                                FileUpload::make('avatar_url')
-                                    ->label(__('Avatar'))
-                                    ->image()
-                                    ->avatar()
-                                    ->disk('public')
-                                    ->directory('avatars')
-                                    ->visibility('public')
-                                    ->imageEditor(),
+                                // photos only, re-encoded (as the profile page and the app)
+                                \App\Filament\Forms\AvatarUpload::make(),
                                 TextInput::make('name')
                                     ->label(__('Username'))
                                     ->required(),

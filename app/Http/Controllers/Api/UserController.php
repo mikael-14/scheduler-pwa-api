@@ -19,7 +19,7 @@ use Laravel\Sanctum\PersonalAccessToken;
 class UserController extends Controller
 {
     /** Largest profile photo accepted, in KB (it is stored much smaller, see AvatarImage). */
-    private const AVATAR_MAX_KB = 10240;
+    private const AVATAR_MAX_KB = AvatarImage::MAX_KB;
 
     public function user(Request $request)
     {

@@ -5,7 +5,6 @@ namespace App\Filament\Pages\Auth;
 use App\Http\Middleware\ApplyUserLocale;
 use Filament\Auth\Pages\EditProfile as BaseEditProfile;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\FileUpload;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Section;
@@ -23,15 +22,8 @@ class EditProfile extends BaseEditProfile
     {
         return $schema
             ->components([
-                // same field as the user edit form (Users → Edit)
-                FileUpload::make('avatar_url')
-                    ->label(__('Avatar'))
-                    ->image()
-                    ->avatar()
-                    ->disk('public')
-                    ->directory('avatars')
-                    ->visibility('public')
-                    ->imageEditor(),
+                // same field as the user edit form (Users → Edit): photos only, re-encoded
+                \App\Filament\Forms\AvatarUpload::make(),
                 $this->getNameFormComponent(),
                 $this->getEmailFormComponent(),
                 Select::make('locale')
