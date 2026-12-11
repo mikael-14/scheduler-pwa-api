@@ -21,3 +21,6 @@ yarn-error.log
 /.idea
 /.vscode
 
+# local secrets (Laravel / Vite read them; never committed)
+.env.local
+.env.*.local
