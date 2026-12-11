@@ -44,7 +44,8 @@ class AdminPanelProvider extends PanelProvider
             ->id('admin')
             ->path('admin')
             ->viteTheme('resources/css/filament/admin/theme.css')
-            ->login()
+            // Filament's sign-in, plus a limit per account (Pages\Auth\Login)
+            ->login(\App\Filament\Pages\Auth\Login::class)
             ->registration()
             ->passwordReset()
             // New accounts confirm their email before using the panel (Google / Facebook ones are
