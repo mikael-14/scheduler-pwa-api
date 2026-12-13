@@ -238,12 +238,37 @@ class ScheduleApiForAppsTest extends TestCase
         $ended = array_column($this->getJson(self::URL . '/form-options')->assertOk()->json('data.types'), 'ended', 'name');
         $this->assertSame(['Cleaning' => false, 'Summer camp' => true, 'Walks' => false], Arr::sortRecursive($ended));
 
-        // the panel lists it last, tagged
+        // the panel leaves it out of a new schedule...
         $options = \App\Filament\Resources\Schedules\Schemas\ScheduleForm::getOptionWithColor(ScheduleType::all());
+        $this->assertFalse($options->has($over->id));
+        $this->assertTrue($options->has($running->id));
+
+        // ...but a schedule that already has it keeps it: listed last, tagged
+        $options = \App\Filament\Resources\Schedules\Schemas\ScheduleForm::getOptionWithColor(ScheduleType::all(), $over->id);
         $this->assertSame($over->id, $options->keys()->last());
         $this->assertStringContainsString(__('Ended'), $options[$over->id]);
         $this->assertStringNotContainsString(__('Ended'), $options[$running->id]);
         $this->assertStringNotContainsString(__('Ended'), $options[$open->id]);
+    }
+
+    public function test_a_slot_type_whose_last_slot_is_over_is_marked_ended(): void
+    {
+        $past = $this->type(['name' => 'Past shifts', 'uses_slots' => true]);
+        $past->slots()->create(['start' => now()->subDays(3), 'end' => now()->subDays(3)->addHours(2)]);
+        $past->slots()->create(['start' => now()->subDay(), 'end' => now()->subDay()->addHours(2)]);
+        $coming = $this->type(['name' => 'Coming shifts', 'uses_slots' => true]);
+        $coming->slots()->create(['start' => now()->subDay(), 'end' => now()->subDay()->addHours(2)]);
+        $coming->slots()->create(['start' => now()->addDay(), 'end' => now()->addDay()->addHours(2)]);
+        // no slots yet: not ended
+        $this->type(['name' => 'Empty shifts', 'uses_slots' => true]);
+        Sanctum::actingAs($this->user(self::MEMBER));
+
+        $ended = array_column($this->getJson(self::URL . '/form-options')->assertOk()->json('data.types'), 'ended', 'name');
+        $this->assertSame(['Coming shifts' => false, 'Empty shifts' => false, 'Past shifts' => true], Arr::sortRecursive($ended));
+
+        // a single type counts its slots itself (no withMax)
+        $this->assertTrue((new \App\Services\ScheduleTypeRules(ScheduleType::find($past->id)))->hasEnded());
+        $this->assertFalse((new \App\Services\ScheduleTypeRules(ScheduleType::find($coming->id)))->hasEnded());
     }
 
     public function test_admin_panel_calendar_shows_the_same_hours(): void

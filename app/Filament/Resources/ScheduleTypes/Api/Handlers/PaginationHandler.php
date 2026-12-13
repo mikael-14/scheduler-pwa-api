@@ -30,8 +30,8 @@ class PaginationHandler extends \App\Http\Handlers\ApprovedHandler
             'per_page' => ['sometimes', 'integer', 'min:1', 'max:' . self::MAX_PER_PAGE],
         ])['per_page'] ?? null;
 
-        // each type's active schedules (whether it can be deleted), in one query; by name unless sorted
-        $query = static::getEloquentQuery()->withCount('schedules')->with('managers');
+        // each type's active schedules (whether it can be deleted) and last slot (whether it ended), in one query; by name unless sorted
+        $query = static::getEloquentQuery()->withCount('schedules')->withMax('slots', 'end')->with('managers');
         if (! request()->query('sort')) {
             $query->orderBy('name');
         }

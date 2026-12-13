@@ -39,7 +39,7 @@ class ScheduleForm
         return
             [
                 Select::make('schedule_type_id')
-                    ->options(self::getOptionWithColor(ScheduleType::all()))
+                    ->options(fn($record) => self::getOptionWithColor(ScheduleType::query()->withMax('slots', 'end')->get(), $record instanceof \App\Models\Schedule ? $record->schedule_type_id : null))
                     ->searchable()
                     ->live()
                     ->allowHtml(true)
@@ -338,10 +338,14 @@ class ScheduleForm
         return $moment?->format(self::pickerFormat($get));
     }
 
-    /** Each type with its colour; those whose end has passed last, tagged "Ended" (still selectable). */
-    public static function getOptionWithColor(\Illuminate\Database\Eloquent\Collection $model)
+    /**
+     * Each type with its colour. Those that ended (end date or last slot passed) are left out, except
+     * $keepTypeId (the type an edited schedule already has), which comes last tagged "Ended".
+     */
+    public static function getOptionWithColor(\Illuminate\Database\Eloquent\Collection $model, int|string|null $keepTypeId = null)
     {
         return $model
+            ->reject(fn(ScheduleType $type) => (new ScheduleTypeRules($type))->hasEnded() && (int) $type->id !== (int) $keepTypeId)
             ->sortBy(fn(ScheduleType $type) => (new ScheduleTypeRules($type))->hasEnded() ? 1 : 0)
             ->mapWithKeys(function (ScheduleType $item) {
                 return [$item['id'] => view('filament.components.select-with-color')

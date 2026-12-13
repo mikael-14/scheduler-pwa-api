@@ -6,6 +6,7 @@ use App\Models\ScheduleType;
 use App\Models\ScheduleTypeSlot;
 use App\Models\User;
 use App\Services\ScheduleTypeManagers;
+use App\Services\ScheduleTypeRules;
 use App\Services\ScheduleTypeScope;
 use App\Services\SlotDefinitions;
 
@@ -43,6 +44,8 @@ class ScheduleTypeTransformer extends JsonResource
             // date window (ISO, the PWA shows it in the server's timezone)
             'start' => $type->start?->toIso8601String(),
             'end' => $type->end?->toIso8601String(),
+            // its end date or last slot has passed (ScheduleTypeRules::hasEnded): the list hides it by default
+            'ended' => (new ScheduleTypeRules($type))->hasEnded(),
             // daily hours, "HH:mm" (time columns: the raw value, not the datetime cast)
             'min_time' => self::hhmm($type->getRawOriginal('min_time')),
             'max_time' => self::hhmm($type->getRawOriginal('max_time')),

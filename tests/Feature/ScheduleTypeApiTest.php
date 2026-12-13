@@ -91,6 +91,18 @@ class ScheduleTypeApiTest extends TestCase
         $this->assertFalse($rows['Free']['can']['update']);
     }
 
+    public function test_list_says_which_types_have_ended(): void
+    {
+        $this->type(['name' => 'Over', 'end' => now()->subDay()]);
+        $shifts = $this->type(['name' => 'Old shifts', 'uses_slots' => true]);
+        $shifts->slots()->create(['start' => now()->subDays(2), 'end' => now()->subDays(2)->addHour()]);
+        $this->type(['name' => 'Going', 'end' => now()->addMonth()]);
+        $this->actingWith(['view_any_schedule_type']);
+
+        $ended = array_column($this->getJson('/api/admin/schedule-types?per_page=500')->assertOk()->json('data'), 'ended', 'name');
+        $this->assertSame(['Going' => false, 'Old shifts' => true, 'Over' => true], $ended);
+    }
+
     public function test_create_needs_permission_ignores_primary_and_is_audited(): void
     {
         $this->actingWith(['view_any_schedule_type']);

@@ -62,12 +62,35 @@ class ScheduleTypeRules
         return $this->type->end?->copy()->setTimezone(config('app.timezone'));
     }
 
-    /** Its last moment has passed: no new schedules (only people who may book the past record some afterwards). */
+    /**
+     * Its last moment has passed: its end date, or, on a type with slots, the end of its last slot.
+     * No new schedules then (only people who may book the past record some afterwards); the PWA
+     * hides it from the form and from the types list (unless asked for ended ones).
+     */
     public function hasEnded(): bool
     {
         $end = $this->windowEnd();
+        if ($end !== null && $end->lt(now())) {
+            return true;
+        }
 
-        return $end !== null && $end->lt(now());
+        $lastSlot = $this->lastSlotEnd();
+
+        return $lastSlot !== null && $lastSlot->lt(now());
+    }
+
+    /** End of its last slot, on a type with slots (null: no slots). Loaded by withMax('slots', 'end') when there. */
+    public function lastSlotEnd(): ?CarbonInterface
+    {
+        if (! $this->usesSlots()) {
+            return null;
+        }
+        $attributes = $this->type->getAttributes();
+        $last = array_key_exists('slots_max_end', $attributes)
+            ? $attributes['slots_max_end']
+            : $this->type->slots()->max('end');
+
+        return $last ? \Illuminate\Support\Carbon::parse($last) : null;
     }
 
     public function allowsAllDay(): bool
@@ -163,7 +186,7 @@ class ScheduleTypeRules
     /** The active types, as the forms and calendars offer them (primary first). */
     public static function activeTypes(): Collection
     {
-        return ScheduleType::query()->where('status', true)->orderByDesc('primary')->orderBy('name')->get();
+        return ScheduleType::query()->where('status', true)->withMax('slots', 'end')->orderByDesc('primary')->orderBy('name')->get();
     }
 
     /** For apps (the PWA): the same rules, as data. */

@@ -174,7 +174,7 @@ class PrimaryScheduleRule
 
         if (! $schedule->exists || $schedule->isDirty('status')) {
             static::fail(static::scheduleProblem($schedule));
-        } elseif ($schedule->isDirty(['start', 'end', 'all_day', 'schedule_type_id'])) {
+        } elseif ($schedule->isDirty(['start', 'end', 'all_day', 'schedule_type_id']) && ! ScheduleSlots::following()) {
             // an approved schedule moved by an approver: not onto a day taken by a whole-day one
             static::fail(AllDayRule::problem($schedule));
         }

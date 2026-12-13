@@ -15,7 +15,7 @@ use Tests\TestCase;
 
 /**
  * Defining the slots of a type from the PWA (api/admin/schedule-types, SlotDefinitions): the
- * whole list is sent; a slot with people on it keeps its times and can't be removed.
+ * whole list is sent; a slot with people on it can't be removed, and moving it moves its schedules.
  */
 class ScheduleTypeSlotsApiTest extends TestCase
 {
@@ -102,13 +102,7 @@ class ScheduleTypeSlotsApiTest extends TestCase
         $this->book($taken);
         $url = self::URL . "/{$type->id}";
 
-        // a taken slot can't be moved
-        $this->putJson($url, $this->payload(['slots' => [
-            ['id' => $taken->id, 'day' => $day, 'from' => '10:00', 'to' => '12:00'],
-            ['id' => $free->id, 'day' => $day, 'from' => '11:00', 'to' => '13:00'],
-        ]]))->assertStatus(422)->assertJsonValidationErrors('slots.0.from');
-
-        // nor removed
+        // a taken slot can't be removed
         $this->putJson($url, $this->payload(['slots' => [
             ['id' => $free->id, 'day' => $day, 'from' => '11:00', 'to' => '13:00'],
         ]]))->assertStatus(422)->assertJsonValidationErrors('slots');
@@ -129,6 +123,47 @@ class ScheduleTypeSlotsApiTest extends TestCase
         $this->assertSame('12:00', $free->fresh()->start->format('H:i'));
         $this->assertNull(ScheduleTypeSlot::find($gone->id));
         $this->assertSame(3, $type->slots()->count());
+    }
+
+    public function test_moving_a_taken_slot_moves_its_schedules_and_tells_only_upcoming_ones(): void
+    {
+        \Illuminate\Support\Facades\Notification::fake();
+        $type = ScheduleType::create(collect($this->payload())->except('slots')->all());
+        $day = $this->day();
+        $past = now()->subDays(2)->format('Y-m-d');
+        $coming = $type->slots()->create(['start' => "$day 09:00", 'end' => "$day 11:00"]);
+        $over = $type->slots()->create(['start' => "$past 09:00", 'end' => "$past 11:00"]);
+
+        $person = fn() => User::factory()->create(['approved_at' => now(), 'status' => true]);
+        $onSlot = function (ScheduleTypeSlot $slot, ScheduleStatus $status, User $owner) {
+            return Schedule::withoutEvents(fn() => Schedule::create([
+                'schedule_type_id' => $slot->schedule_type_id, 'schedule_type_slot_id' => $slot->id,
+                'user_id' => $owner->id, 'status' => $status, 'start' => $slot->start, 'end' => $slot->end,
+            ]));
+        };
+        $upcoming = $onSlot($coming, ScheduleStatus::Approved, $owner = $person());
+        $participant = $person();
+        \App\Models\ScheduleUser::withoutEvents(fn() => \App\Models\ScheduleUser::create([
+            'schedule_id' => $upcoming->id, 'user_id' => $participant->id, 'status' => ScheduleStatus::Approved,
+        ]));
+        $cancelled = $onSlot($coming, ScheduleStatus::Cancelled, $cancelledOwner = $person());
+        $happened = $onSlot($over, ScheduleStatus::Approved, $pastOwner = $person());
+
+        $this->putJson(self::URL . "/{$type->id}", $this->payload(['slots' => [
+            ['id' => $coming->id, 'day' => $day, 'from' => '14:00', 'to' => '16:00'],
+            ['id' => $over->id, 'day' => $past, 'from' => '10:00', 'to' => '12:00'],
+        ]]))->assertOk();
+
+        // every schedule takes the slot's new times
+        $this->assertSame('14:00', $upcoming->fresh()->start->setTimezone(config('app.timezone'))->format('H:i'));
+        $this->assertSame('16:00', $upcoming->fresh()->end->setTimezone(config('app.timezone'))->format('H:i'));
+        $this->assertSame('14:00', $cancelled->fresh()->start->setTimezone(config('app.timezone'))->format('H:i'));
+        $this->assertSame('10:00', $happened->fresh()->start->setTimezone(config('app.timezone'))->format('H:i'));
+        $this->assertSame(ScheduleStatus::Approved, $upcoming->fresh()->status);
+
+        // only the people of the one still to happen are told
+        \Illuminate\Support\Facades\Notification::assertSentTo([$owner, $participant], \App\Notifications\ScheduleUpdated::class);
+        \Illuminate\Support\Facades\Notification::assertNotSentTo([$cancelledOwner, $pastOwner], \App\Notifications\ScheduleUpdated::class);
     }
 
     public function test_slots_cannot_be_defined_without_the_type_permissions(): void

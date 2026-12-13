@@ -42,6 +42,16 @@ class ScheduleTypeSlot extends Model implements Auditable
         'comment',
     ];
 
+    /** Its times changed (admin panel or API): its schedules take the new times (ScheduleSlots::followSlot). */
+    protected static function booted(): void
+    {
+        static::updated(function (ScheduleTypeSlot $slot) {
+            if ($slot->wasChanged(['start', 'end'])) {
+                \App\Services\ScheduleSlots::followSlot($slot);
+            }
+        });
+    }
+
     public function schedule_type()
     {
         return $this->belongsTo(ScheduleType::class);
@@ -127,7 +137,7 @@ class ScheduleTypeSlot extends Model implements Auditable
             ->unique()->values()->all();
     }
 
-    /** It has a schedule going on: its times are fixed and it can't be removed. */
+    /** It has a schedule going on: it can't be removed (its times can change: the schedules follow). */
     public function isTaken(): bool
     {
         return $this->exists && $this->activeSchedules()->exists();

@@ -137,21 +137,22 @@ class ScheduleTypeForm
                                     ->label(__('Day'))
                                     ->native(false)
                                     ->displayFormat(config('app.date_format'))
-                                    ->disabled(fn($record) => self::isTaken($record))
+                                    ->helperText(fn($record) => self::isTaken($record)
+                                        ? __('People are on this slot: changing its times moves their schedules, and they are told if it has not happened yet.')
+                                        : null)
                                     ->required(),
                                 TimePicker::make('from')
                                     ->label(__('Start'))
                                     ->seconds(false)
-                                    ->disabled(fn($record) => self::isTaken($record))
                                     ->required(),
                                 TimePicker::make('to')
                                     ->label(__('End'))
                                     ->seconds(false)
                                     ->helperText(__('00:00 = midnight'))
-                                    ->disabled(fn($record) => self::isTaken($record))
                                     ->required()
                                     ->rule(fn(Get $get, $record) => function (string $attribute, $value, \Closure $fail) use ($get, $record) {
-                                        if (self::isTaken($record)) {
+                                        // a slot that keeps its times is not checked again (the type may have changed since)
+                                        if ($record instanceof ScheduleTypeSlot && self::sameTimes($record, $get('day'), $get('from'), $value)) {
                                             return;
                                         }
                                         if ($problem = self::slotProblem($get, $get('day'), $get('from'), $value)) {
@@ -269,6 +270,17 @@ class ScheduleTypeForm
                 return [(string) $user->id => $label];
             })
             ->all();
+    }
+
+    /** The slot's stored times are still these. */
+    private static function sameTimes(ScheduleTypeSlot $slot, mixed $day, mixed $from, mixed $to): bool
+    {
+        if (! filled($day) || ! filled($from) || ! filled($to)) {
+            return false;
+        }
+        [$start, $end] = self::moments((string) $day, (string) $from, (string) $to);
+
+        return $slot->start->equalTo($start) && $slot->end->equalTo($end);
     }
 
     private static function isTaken(mixed $record): bool

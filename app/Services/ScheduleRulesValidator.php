@@ -28,6 +28,11 @@ class ScheduleRulesValidator
      */
     public static function enforce(Schedule $schedule): void
     {
+        // its slot's times were changed by a manager (checked then against the type)
+        if (ScheduleSlots::following()) {
+            return;
+        }
+
         try {
             static::validate($schedule);
         } catch (ValidationException $e) {

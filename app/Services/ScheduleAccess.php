@@ -192,7 +192,8 @@ class ScheduleAccess
     {
         $user = auth()->user();
 
-        if (! $user instanceof User || ! $schedule->exists) {
+        // its slot's times were corrected by a manager: the schedule follows (ScheduleSlots::followSlot)
+        if (! $user instanceof User || ! $schedule->exists || ScheduleSlots::following()) {
             return;
         }
 
@@ -223,7 +224,8 @@ class ScheduleAccess
     {
         $user = auth()->user();
 
-        if (! $user instanceof User || ! $schedule->exists || $schedule->isDirty('status')) {
+        // moved with its slot by a manager (ScheduleSlots::followSlot): the approval stands
+        if (! $user instanceof User || ! $schedule->exists || $schedule->isDirty('status') || ScheduleSlots::following()) {
             return;
         }
 

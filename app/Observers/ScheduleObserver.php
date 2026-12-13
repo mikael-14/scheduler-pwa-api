@@ -42,6 +42,28 @@ class ScheduleObserver
         ScheduleActivityFeed::instance()->booked($schedule);
     }
 
+    /** Set during quietly(): changes are saved (and audited) without telling anyone. */
+    private static bool $quiet = false;
+
+    /**
+     * Runs $save without the notices about a change of time, type or description: e.g. a schedule
+     * that already happened taking its slot's corrected times (ScheduleSlots::followSlot).
+     *
+     * @template T
+     * @param  callable(): T  $save
+     * @return T
+     */
+    public static function quietly(callable $save): mixed
+    {
+        $was = static::$quiet;
+        static::$quiet = true;
+        try {
+            return $save();
+        } finally {
+            static::$quiet = $was;
+        }
+    }
+
     public function updated(Schedule $schedule): void
     {
         // primary type, people who only go on approved schedules (e.g. an Externo): taken off one
@@ -109,6 +131,10 @@ class ScheduleObserver
     {
         $feed = ScheduleActivityFeed::instance();
 
+        if (static::$quiet) {
+            return;
+        }
+
         if ($schedule->wasChanged('status')) {
             $event = match ($schedule->status) {
                 ScheduleStatus::Approved => ScheduleActivity::APPROVED,
@@ -139,7 +165,7 @@ class ScheduleObserver
     {
         $changed = array_values(array_intersect(array_keys($schedule->getChanges()), self::WATCHED));
 
-        if ($changed === [] || ($schedule->wasChanged('status') && in_array($schedule->status, self::NOTIFIED, true))) {
+        if (static::$quiet || $changed === [] || ($schedule->wasChanged('status') && in_array($schedule->status, self::NOTIFIED, true))) {
             return;
         }
 

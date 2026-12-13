@@ -62,8 +62,8 @@ class SlotDefinitions
 
     /**
      * Makes the type's slots the given rows (from the API): a row with an id changes that slot,
-     * one without is a new slot, a slot left out is removed. A slot with a schedule going on keeps
-     * its times and can't be removed. Checked against the type as it is (call before saving it,
+     * one without is a new slot, a slot left out is removed. A slot with a schedule going on can't
+     * be removed; its times can change (its schedules follow and their people are told). Checked against the type as it is (call before saving it,
      * then save() after it is stored).
      *
      * @param  array<int, array{id?: int|null, day: string, from: string, to: string, capacity?: int|null, comment?: string|null}>  $rows
@@ -95,11 +95,8 @@ class SlotDefinitions
                 'comment' => filled($row['comment'] ?? null) ? trim($row['comment']) : null,
             ];
 
+            // a slot with people on it may move too: its schedules follow (ScheduleSlots::followSlot)
             $moved = ! $slot || ! $slot->start->equalTo($start) || ! $slot->end->equalTo($end);
-            if ($slot && $moved && $slot->isTaken()) {
-                $errors["slots.$i.from"] = __('A slot with people on it keeps its times.');
-                continue;
-            }
             if ($moved) {
                 if ($problem = self::fitProblem($type, $start, $end)) {
                     $errors["slots.$i.to"] = $problem;

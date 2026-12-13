@@ -138,6 +138,45 @@ class ScheduleSlots
         return ['start' => $slot->start, 'end' => $slot->end, 'all_day' => false] + $data;
     }
 
+    /** Set while schedules take their slot's new times (followSlot): see following(). */
+    private static bool $following = false;
+
+    /**
+     * The slot's times were changed by a manager: every schedule on it takes the new times. The
+     * owner and participants of one going on (pending or approved) are told (ScheduleUpdated, from
+     * ScheduleObserver), unless it already happened: over before the change and after it.
+     * The slot was checked against its type when it was changed, so the schedules are not checked
+     * again (the past-date rule is about people booking, not a manager moving a shift).
+     */
+    public static function followSlot(ScheduleTypeSlot $slot): void
+    {
+        $now = now();
+        $schedules = Schedule::query()->where('schedule_type_slot_id', $slot->id)->get();
+
+        DB::transaction(function () use ($slot, $schedules, $now) {
+            foreach ($schedules as $schedule) {
+                $goingOn = in_array($schedule->status, [ScheduleStatus::Pending, ScheduleStatus::Approved], true);
+                $happened = ($schedule->end ?? $schedule->start)?->lte($now) && $slot->end->lte($now);
+
+                $schedule->fill(['start' => $slot->start, 'end' => $slot->end, 'all_day' => false]);
+                $tell = $goingOn && ! $happened;
+
+                static::$following = true;
+                try {
+                    $tell ? $schedule->save() : \App\Observers\ScheduleObserver::quietly(fn() => $schedule->save());
+                } finally {
+                    static::$following = false;
+                }
+            }
+        });
+    }
+
+    /** A schedule is taking its slot's new times (followSlot): the booking rules don't apply. */
+    public static function following(): bool
+    {
+        return static::$following;
+    }
+
     /** Why the person can't book the slot, or null when they can. */
     public static function problem(User $user, ScheduleTypeSlot $slot): ?string
     {
