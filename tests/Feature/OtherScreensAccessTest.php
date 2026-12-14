@@ -79,13 +79,16 @@ class OtherScreensAccessTest extends TestCase
         ]));
         $other = User::factory()->create();
         $approved = $make(ScheduleStatus::Approved, $other);
+        $completed = $make(ScheduleStatus::Completed, $other);
         $notShown = $make(ScheduleStatus::NotShown, $other);
         $ownNotShown = $make(ScheduleStatus::NotShown, $member);
 
         $this->actingAs($member);
         Livewire::test(TodaySchedulesWidget::class)
-            ->assertCanSeeTableRecords([$approved, $ownNotShown])
+            ->assertCanSeeTableRecords([$approved, $completed, $ownNotShown])
             ->assertCanNotSeeTableRecords([$notShown]);
+        $this->assertTrue(\App\Services\ScheduleAccess::canView($member, $completed));
+        $this->assertFalse(\App\Services\ScheduleAccess::canView($member, $notShown));
 
         // with view_inactive_schedule: everything
         $this->actingAs($this->userWith(['view_any_schedule', 'view_inactive_schedule']));

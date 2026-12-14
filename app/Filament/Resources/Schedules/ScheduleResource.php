@@ -79,7 +79,7 @@ class ScheduleResource extends Resource
         ];
     }
 
-    /** Without `view_inactive_schedule`: pending / approved schedules and the user's own (ScheduleAccess). */
+    /** Without `view_inactive_schedule`: pending / approved / completed schedules and the user's own (ScheduleAccess). */
     public static function getEloquentQuery(): Builder
     {
         $query = parent::getEloquentQuery();

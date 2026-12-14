@@ -258,7 +258,7 @@ ones no longer declared** (moving renamed ones onto the roles that had them firs
 
 Only **approved, active** accounts use the app: before approval an account cannot open the agenda
 (API and panel), and switching "active" off blocks it on its next request. Every approved person
-sees the pending / approved schedules, with names — on purpose, so people see where they are
+sees the pending / approved / completed schedules, with names — on purpose, so people see where they are
 needed and take part.
 
 #### Schedules
@@ -266,7 +266,7 @@ needed and take part.
 | Permission | Allows |
 |---|---|
 | `view_any_schedule`, `view_schedule` | open the shared agenda / a schedule (the calendar, and the dashboard's Today list and counts) |
-| `view_inactive_schedule` | also see other people's rejected, cancelled, completed and not-shown schedules (without it: only pending / approved, plus your own and the ones you take part in) |
+| `view_inactive_schedule` | also see other people's rejected, cancelled and not-shown schedules (without it: only pending / approved / completed, plus your own and the ones you take part in) |
 | `create_schedule` | book for yourself |
 | `create_any_schedule` | book for someone else (without it the owner field is locked to you, everywhere) |
 | `update_schedule` | edit, cancel and add / remove participants of your own schedules **until they start**; after that only the description (while still pending or approved; it stays approved) and marking a participant "não compareceu" |

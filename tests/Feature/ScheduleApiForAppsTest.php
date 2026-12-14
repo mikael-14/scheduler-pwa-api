@@ -221,6 +221,7 @@ class ScheduleApiForAppsTest extends TestCase
         // others' cancelled, rejected... schedules are not shown to members: those only find their own
         $everyone = array_column($filters['statuses'], 'everyone', 'value');
         $this->assertTrue($everyone['approved']);
+        $this->assertTrue($everyone['completed']);
         $this->assertFalse($everyone['cancelled']);
 
         Sanctum::actingAs($this->user([...self::MEMBER, 'view_inactive_schedule']));

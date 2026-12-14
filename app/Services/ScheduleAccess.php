@@ -15,7 +15,7 @@ use Illuminate\Validation\ValidationException;
  * Who may do what with a schedule, for the API and the admin panel (SchedulePolicy).
  *
  * - `view_any_schedule` opens the shared agenda; without `view_inactive_schedule` it only shows
- *   pending / approved schedules and the person's own (no pending ones of the primary type for
+ *   pending / approved / completed schedules and the person's own (no pending ones of the primary type for
  *   someone who cannot book: approvedOnly).
  * - A person changes or deletes their own schedules until they start; other people's need the
  *   *_any_schedule permissions. Once started only the description changes (and participants are
@@ -29,6 +29,9 @@ use Illuminate\Validation\ValidationException;
  */
 class ScheduleAccess
 {
+    /** Other people's schedules everyone sees; the other statuses need `view_inactive_schedule`. */
+    public const SEEN_BY_EVERYONE = [ScheduleStatus::Pending, ScheduleStatus::Approved, ScheduleStatus::Completed];
+
     /**
      * Approvers and admins: may read internal notes and touch other people's schedules. With a
      * schedule, of its type; without, of at least one type.
@@ -77,8 +80,8 @@ class ScheduleAccess
 
     /**
      * What the shared agenda shows. With `view_inactive_schedule`, everything of the types they
-     * manage (every type with `manage_all_schedule_type`). Otherwise only pending and approved
-     * schedules, plus the person's own and the ones they take part in (whatever their status).
+     * manage (every type with `manage_all_schedule_type`). Otherwise only pending, approved
+     * and completed schedules, plus the person's own and the ones they take part in (whatever their status).
      */
     public static function scopeVisible(Builder $query, User $user): Builder
     {
@@ -94,9 +97,10 @@ class ScheduleAccess
         $hiddenPending = static::cannotBook($user) ? static::primaryTypeIds() : [];
 
         return $query->where(function (Builder $visible) use ($user, $managed, $hiddenPending) {
-            $visible->where('status', ScheduleStatus::Approved)
-                ->orWhere(fn(Builder $pending) => $pending->where('status', ScheduleStatus::Pending)
-                    ->when($hiddenPending !== [], fn(Builder $q) => $q->whereNotIn('schedule_type_id', $hiddenPending)))
+            $visible->where(fn(Builder $seen) => $seen->whereIn('status', self::SEEN_BY_EVERYONE)
+                ->when($hiddenPending !== [], fn(Builder $q) => $q->where(fn(Builder $shown) => $shown
+                    ->where('status', '!=', ScheduleStatus::Pending)
+                    ->orWhereNotIn('schedule_type_id', $hiddenPending))))
                 ->orWhere('user_id', $user->id)
                 ->orWhereHas('schedule_users', fn(Builder $su) => $su->where('user_id', $user->id))
                 ->when($managed !== [], fn(Builder $q) => $q->orWhereIn('schedule_type_id', $managed));
@@ -106,8 +110,8 @@ class ScheduleAccess
     public static function canView(User $user, Schedule $schedule): bool
     {
         return ScheduleTypeScope::can($user, 'view_inactive_schedule', $schedule)
-            || $schedule->status === ScheduleStatus::Approved
-            || ($schedule->status === ScheduleStatus::Pending && ! static::approvedOnly($user, $schedule))
+            || (in_array($schedule->status, self::SEEN_BY_EVERYONE, true)
+                && ! ($schedule->status === ScheduleStatus::Pending && static::approvedOnly($user, $schedule)))
             || static::isOwnerOrParticipant($user, $schedule);
     }
 

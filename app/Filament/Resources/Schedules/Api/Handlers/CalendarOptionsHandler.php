@@ -29,7 +29,7 @@ class CalendarOptionsHandler extends ApprovedHandler
      *
      * And the choices of the calendar's filters: every type (older schedules may be of a type
      * that is off now), the statuses and the people. Without `view_inactive_schedule` other
-     * people's schedules are only seen while pending or approved, so the other statuses
+     * people's schedules are only seen while pending, approved or completed, so the other statuses
      * (`everyone` false) only find one's own.
      *
      * @param Request $request
@@ -59,7 +59,7 @@ class CalendarOptionsHandler extends ApprovedHandler
                             'value' => $status->value,
                             'label' => $status->getLabel(),
                             'everyone' => $seesEveryStatus
-                                || in_array($status, [ScheduleStatus::Pending, ScheduleStatus::Approved], true),
+                                || in_array($status, \App\Services\ScheduleAccess::SEEN_BY_EVERYONE, true),
                         ])
                         ->values(),
                     // the same people as the schedule form offers
