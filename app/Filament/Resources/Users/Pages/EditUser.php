@@ -134,6 +134,7 @@ class EditUser extends EditRecord
                                         ? RoleAssignment::options(auth()->user())
                                         : Role::query()->pluck('name', 'id')->all())
                                     ->multiple()
+                                    ->rule(fn($record): \Closure => RoleAssignment::oneVolunteerType(auth()->user(), $record))
                                     ->visible(fn() => auth()->user()->can('view_any_role') || auth()->user()->can(RoleAssignment::PERMISSION))
                                     ->disabled(fn($record) => ! RoleAssignment::canAssign(auth()->user(), $record))
                                     ->dehydrated(fn($record) => RoleAssignment::canAssign(auth()->user(), $record)),

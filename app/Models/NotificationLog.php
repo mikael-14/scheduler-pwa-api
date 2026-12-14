@@ -60,6 +60,7 @@ class NotificationLog extends DatabaseNotification
             \App\Notifications\MarkedNotShown::class => __('Marked as not shown'),
             \App\Notifications\NotShownRecorded::class => __('Someone did not show up'),
             \App\Notifications\ScheduleActivity::class => __('Agenda activity'),
+            \App\Notifications\NewUserPending::class => __('User awaiting approval'),
             AccountApproved::class => __('Account approved'),
             \App\Notifications\CustomNotification::class => __('Announcement'),
             \Filament\Notifications\DatabaseNotification::class => __('Admin panel message'),

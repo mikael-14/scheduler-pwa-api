@@ -21,7 +21,7 @@ class EmailDigest extends Notification
 
     /** Which group each kind of news goes in, in the order the groups are shown. */
     private const GROUPS = [
-        'decide' => [SchedulePendingApproval::class, ParticipationRequested::class, NotShownRecorded::class],
+        'decide' => [NewUserPending::class, SchedulePendingApproval::class, ParticipationRequested::class, NotShownRecorded::class],
         'yours' => [ScheduleJoinedOrLeft::class, ScheduleParticipantAdded::class, ScheduleUpdated::class],
         'agenda' => [CoverageAlert::class, ScheduleActivity::class],
         'messages' => [CustomNotification::class],

@@ -2,8 +2,10 @@
 
 namespace App\Services;
 
+use App\Models\Role as AppRole;
 use App\Models\User;
 use BezhanSalleh\FilamentShield\Support\Utils;
+use Closure;
 use Spatie\Permission\Models\Role;
 
 /**
@@ -17,6 +19,9 @@ use Spatie\Permission\Models\Role;
  * - never to someone with permissions one lacks, nor to a super admin (UserManagement: never
  *   above yourself). Giving a role does not need its permissions: the list decides
  * - whoever has a role keeps it when someone who may not give it saves their roles
+ * - volunteer types (roles.volunteer_type, marked by a super admin: Voluntário Experiente,
+ *   Voluntário Novo, Externo): a person has at most one. Giving one when approving, or in the PWA,
+ *   replaces the one they have and never touches the rest of their roles
  * The saved list is checked again on the server, whatever the browser sends.
  */
 class RoleAssignment
@@ -102,5 +107,89 @@ class RoleAssignment
         $chosen = [...$chosen, ...array_keys(self::kept($actor, $target))];
 
         $target->syncRoles(Role::query()->whereIn('id', $chosen)->get());
+    }
+
+    /** @return array<int, int> */
+    public static function volunteerTypeIds(): array
+    {
+        return AppRole::volunteerTypes()->pluck('id')->all();
+    }
+
+    /** @return array<int, string> id => name, the volunteer types $actor may give */
+    public static function volunteerOptions(?User $actor): array
+    {
+        return array_intersect_key(self::options($actor), array_flip(self::volunteerTypeIds()));
+    }
+
+    /** Whether the chosen roles have more than one volunteer type. */
+    public static function hasSeveralVolunteerTypes(array $roleIds): bool
+    {
+        return count(array_intersect(self::volunteerTypeIds(), array_map('intval', $roleIds))) > 1;
+    }
+
+    /** $actor may take away the volunteer type $target has (none: nothing to take away). */
+    public static function mayReplaceVolunteerType(?User $actor, User $target): bool
+    {
+        return array_intersect(array_keys(self::kept($actor, $target)), self::volunteerTypeIds()) === [];
+    }
+
+    /** Form rule of the role selects: one volunteer type at most, counting the roles $target keeps anyway. */
+    public static function oneVolunteerType(?User $actor, ?User $target = null): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail) use ($actor, $target) {
+            // greyed out: their roles are not being changed
+            if ($target && ! self::canAssign($actor, $target)) {
+                return;
+            }
+
+            $kept = $target ? array_keys(self::kept($actor, $target)) : [];
+            if (self::hasSeveralVolunteerTypes([...array_values((array) $value), ...$kept])) {
+                $fail(__('Choose only one volunteer type: :types.', [
+                    'types' => AppRole::volunteerTypes()->orderBy('name')->pluck('name')->implode(', '),
+                ]));
+            }
+        };
+    }
+
+    /**
+     * Gives $target this volunteer type instead of the one they have; every other role stays.
+     * False, and nothing is saved, when $actor may not change their roles, give this one or take
+     * the current one away.
+     */
+    public static function setVolunteerType(?User $actor, User $target, int $roleId): bool
+    {
+        if (! self::canAssign($actor, $target)
+            || ! array_key_exists($roleId, self::volunteerOptions($actor))
+            || ! self::mayReplaceVolunteerType($actor, $target)) {
+            return false;
+        }
+
+        self::addRoles($target, [$roleId]);
+
+        return true;
+    }
+
+    /**
+     * Adds these roles to the ones $target has; a volunteer type among them replaces theirs.
+     * Checks no permission: callers do.
+     *
+     * @param  array<int, int>  $roleIds
+     */
+    public static function addRoles(User $target, array $roleIds): void
+    {
+        $current = $target->roles()->pluck('id')->all();
+        $types = self::volunteerTypeIds();
+        $replaced = array_intersect($types, $roleIds) === []
+            ? []
+            : array_diff(array_intersect($current, $types), $roleIds);
+
+        $after = array_unique([...array_diff($current, $replaced), ...$roleIds]);
+
+        // replacing is one change, and one audit entry (RecordRoleChanges)
+        if ($replaced !== []) {
+            $target->syncRoles(Role::query()->whereIn('id', $after)->get());
+        } elseif ($new = array_diff($after, $current)) {
+            $target->assignRole(Role::query()->whereIn('id', $new)->get());
+        }
     }
 }

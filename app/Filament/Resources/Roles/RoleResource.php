@@ -11,9 +11,11 @@ use Filament\Actions\DeleteBulkAction;
 use Filament\Facades\Filament;
 use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\Toggle;
 use Filament\Schemas\Components\Grid;
 use Filament\Schemas\Components\Section;
 use Filament\Schemas\Schema;
+use Filament\Tables\Columns\IconColumn;
 use Filament\Tables\Columns\TextColumn;
 use Filament\Tables\Table;
 use Override;
@@ -27,6 +29,9 @@ class RoleResource extends ShieldRoleResource
 {
     /** The form's "Can be assigned by" (role ids), saved apart from the permissions by the pages. */
     public const ASSIGNERS = 'assigner_ids';
+
+    /** The form's "Volunteer type" switch (roles.volunteer_type), saved apart in the same way. */
+    public const VOLUNTEER_TYPE = 'volunteer_type';
 
     /** Shield's form, plus "Can be assigned by" (changed by a super admin only). */
     #[Override]
@@ -69,6 +74,14 @@ class RoleResource extends ShieldRoleResource
                                 ->disabled(fn() => ! RoleAssignment::isSuperAdmin(Filament::auth()->user()))
                                 ->dehydrated(fn() => RoleAssignment::isSuperAdmin(Filament::auth()->user()))
                                 ->visible(fn($record) => ! ($record && RoleManagement::isSuperAdminRole($record))),
+                            Toggle::make(self::VOLUNTEER_TYPE)
+                                ->label(__('Volunteer type'))
+                                ->helperText(__('A person has at most one of these roles. They are the ones offered in the app when approving someone or changing their type.'))
+                                ->default(false)
+                                ->columnSpanFull()
+                                ->disabled(fn() => ! RoleAssignment::isSuperAdmin(Filament::auth()->user()))
+                                ->dehydrated(fn() => RoleAssignment::isSuperAdmin(Filament::auth()->user()))
+                                ->visible(fn($record) => ! ($record && RoleManagement::isSuperAdminRole($record))),
                         ])
                         ->columns(['sm' => 2, 'lg' => 3])
                         ->columnSpanFull(),
@@ -92,6 +105,9 @@ class RoleResource extends ShieldRoleResource
                         ? [__('Only super admin')]
                         : $record->assigners->pluck('name')->sort()->values()->all())
                     ->placeholder(__('Anyone who can assign roles')),
+                IconColumn::make(self::VOLUNTEER_TYPE)
+                    ->label(__('Volunteer type'))
+                    ->boolean(),
             ])
             ->modifyQueryUsing(fn($query) => $query->with('assigners:id,name'))
             ->toolbarActions([

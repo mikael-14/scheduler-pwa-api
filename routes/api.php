@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\CalendarController;
 use App\Http\Controllers\Api\EmailVerificationController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\PasswordResetController;
+use App\Http\Controllers\Api\UserApprovalController;
 use App\Http\Controllers\Api\UserController;
 
 Route::prefix('auth')->group(function () {
@@ -147,6 +148,18 @@ Route::middleware(['auth:sanctum', 'active', 'approved'])->prefix('calendar')->g
     Route::post('feed', [CalendarController::class, 'regenerate'])->middleware('throttle:10,1');
     Route::delete('feed', [CalendarController::class, 'destroy']);
     Route::get('events/{id}/link', [CalendarController::class, 'scheduleLink'])->whereNumber('id');
+});
+
+// The PWA's Users screen: everyone's accounts, so `view_any_user` (not `view_owned_user`). Deciding
+// and changing the volunteer type are checked in the controller, by the admin panel's rules.
+Route::middleware(['auth:sanctum', 'active', 'approved', 'permission:view_any_user'])->prefix('users')->group(function () {
+    Route::get('/', [UserApprovalController::class, 'index']);
+    Route::get('{id}', [UserApprovalController::class, 'show'])->whereNumber('id');
+    Route::middleware('throttle:writes')->group(function () {
+        Route::post('{id}/approve', [UserApprovalController::class, 'approve'])->whereNumber('id');
+        Route::post('{id}/reject', [UserApprovalController::class, 'reject'])->whereNumber('id');
+        Route::put('{id}/volunteer-type', [UserApprovalController::class, 'volunteerType'])->whereNumber('id');
+    });
 });
 
 // Profile: available to pending accounts too, the PWA reads `approved_at` from here

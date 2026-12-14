@@ -56,6 +56,7 @@ class CreateUser extends CreateRecord
                             // only with assign_role_user; super admin only by a super admin (RoleAssignment)
                             ->options(fn() => RoleAssignment::options(Filament::auth()->user()))
                             ->multiple()
+                            ->rule(fn(): \Closure => RoleAssignment::oneVolunteerType(Filament::auth()->user()))
                             ->native(false)
                             ->visible(fn() => RoleAssignment::canAssign(Filament::auth()->user())),
                         Fieldset::make(__('Account'))

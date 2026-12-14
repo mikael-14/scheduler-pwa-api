@@ -21,6 +21,7 @@ final class PushDelivery
 
     /** Requests waiting for approvers: they are decided in the app, where all of them are listed. */
     private const TO_DECIDE = [
+        NewUserPending::class,
         SchedulePendingApproval::class,
         ParticipationRequested::class,
         NotShownRecorded::class,

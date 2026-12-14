@@ -6,6 +6,7 @@ use App\Services\AuditTags;
 use App\Services\RoleAssignment;
 use App\Services\RoleManagement;
 use Illuminate\Auth\Access\AuthorizationException;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Support\Facades\Event;
 use OwenIt\Auditing\Contracts\Auditable;
@@ -20,10 +21,15 @@ use Spatie\Permission\Models\Role as SpatieRole;
  * @property int $id
  * @property string $name
  * @property string $guard_name
+ * @property bool $volunteer_type a person has at most one of these roles, chosen in the PWA (RoleAssignment)
  */
 class Role extends SpatieRole implements Auditable
 {
 	use \OwenIt\Auditing\Auditable;
+
+	protected $casts = [
+		'volunteer_type' => 'boolean',
+	];
 
 	/**
 	 * RoleManagement's rules wherever a role is saved by someone signed in (the form, restoring an
@@ -44,6 +50,26 @@ class Role extends SpatieRole implements Auditable
 				throw new AuthorizationException();
 			}
 		});
+	}
+
+	/** The volunteer types (Voluntário Experiente, Voluntário Novo, Externo): see RoleAssignment. */
+	public function scopeVolunteerTypes(Builder $query): void
+	{
+		$query->where('volunteer_type', true)->where('guard_name', 'web');
+	}
+
+	/** Marks the role as a volunteer type, or not. Only for a super admin, as setAssigners. */
+	public function markVolunteerType(bool $on): void
+	{
+		$actor = auth()->user();
+		if ($actor instanceof User && ! RoleAssignment::isSuperAdmin($actor)) {
+			throw new AuthorizationException();
+		}
+
+		if ((bool) $this->volunteer_type !== $on) {
+			$this->volunteer_type = $on;
+			$this->save();
+		}
 	}
 
 	/** The roles whose members can give this one ("Can be assigned by"); none: open, anyone allowed to give roles. */

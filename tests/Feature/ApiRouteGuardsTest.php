@@ -8,7 +8,7 @@ use Illuminate\Support\Str;
 use Tests\TestCase;
 
 /**
- * Every API route is closed by default: signed in, active and approved, and on the schedule /
+ * Every API route is closed by default: signed in, active and approved, and on the schedule / users /
  * type routes also a permission. Only signing in and the own account are open as listed here,
  * so a new route that forgets its guards fails this test.
  */
@@ -85,10 +85,10 @@ class ApiRouteGuardsTest extends TestCase
         }
     }
 
-    public function test_every_schedule_and_type_route_needs_a_permission(): void
+    public function test_every_schedule_type_and_users_route_needs_a_permission(): void
     {
         $guarded = collect($this->apiRoutes())
-            ->filter(fn(Route $route) => Str::contains($route->uri(), ['/schedules', '/schedule-types']))
+            ->filter(fn(Route $route) => Str::contains($route->uri(), ['/schedules', '/schedule-types', 'api/users']))
             ->reject(fn(Route $route) => in_array($route->uri(), self::NO_PERMISSION, true));
 
         $this->assertNotEmpty($guarded);

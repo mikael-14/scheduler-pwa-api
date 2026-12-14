@@ -13,6 +13,7 @@ class NotificationController extends Controller
     /** Notification class → the short "kind" the PWA shows (icon and label). */
     private const KINDS = [
         \App\Notifications\SchedulePendingApproval::class => 'pending_approval',
+        \App\Notifications\NewUserPending::class => 'new_user',
         \App\Notifications\ParticipationRequested::class => 'pending_approval',
         \App\Notifications\ParticipationDecided::class => 'schedule_status',
         \App\Notifications\ScheduleBackToPending::class => 'schedule_status',

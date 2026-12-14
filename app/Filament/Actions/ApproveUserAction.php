@@ -5,6 +5,7 @@ namespace App\Filament\Actions;
 use App\Models\User;
 use App\Notifications\AccountApproved;
 use App\Services\RoleAssignment;
+use Closure;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Facades\Filament;
@@ -16,7 +17,7 @@ use Illuminate\Support\Facades\DB;
 /**
  * Approving a user always requires choosing the roles they will get, of the ones the approver may
  * give (RoleAssignment); never one's own account, nor one above oneself.
- * One implementation shared by the row action and the bulk action.
+ * One implementation shared by the row action, the bulk action and the PWA (UserApprovalController).
  */
 class ApproveUserAction
 {
@@ -84,21 +85,28 @@ class ApproveUserAction
             ->visible(fn(): bool => (bool) Filament::auth()->user()?->can('approve_user'));
     }
 
-    /** False, and nothing is saved, when $user is not waiting (approved, or inactive: rejected), or the signed-in user may not approve them or give one of the roles. */
-    public static function approve(User $user, mixed $roleIds): bool
+    /**
+     * False, and nothing is saved, when $user is not waiting (approved, or inactive: rejected), or
+     * $actor (by default who is signed in to the panel) may not approve them or give one of the
+     * roles. A chosen volunteer type replaces the one they have (RoleAssignment).
+     */
+    public static function approve(User $user, mixed $roleIds, ?User $actor = null): bool
     {
-        $actor = Filament::auth()->user();
+        $actor ??= Filament::auth()->user();
         $ids = RoleAssignment::allowedIds($actor, $roleIds);
 
         if ($ids === null || ! RejectUserAction::isPending($user) || ! RoleAssignment::mayApprove($actor, $user)) {
             return false;
         }
 
-        $roles = self::roleModel()::query()->whereIn('id', $ids)->get();
+        // one volunteer type at most, counting one the approver may not take away
+        if (RoleAssignment::hasSeveralVolunteerTypes([...$ids, ...array_keys(RoleAssignment::kept($actor, $user))])) {
+            return false;
+        }
 
-        DB::transaction(function () use ($user, $roles) {
+        DB::transaction(function () use ($user, $ids) {
             $user->update(['approved_at' => now()]);
-            $user->assignRole($roles);
+            RoleAssignment::addRoles($user, $ids);
         });
 
         // In-app notification, plus email / push when the user has them enabled
@@ -120,6 +128,7 @@ class ApproveUserAction
                 ? __('There are no roles you can give: ask an administrator.')
                 : null)
             ->multiple()
+            ->rule(fn(): Closure => RoleAssignment::oneVolunteerType(Filament::auth()->user()))
             ->required()
             ->native(false)
             ->searchable()
@@ -133,11 +142,5 @@ class ApproveUserAction
             ->body(__('You may not approve this user or give one of these roles.'))
             ->danger()
             ->send();
-    }
-
-    /** @return class-string<\Spatie\Permission\Models\Role> */
-    protected static function roleModel(): string
-    {
-        return config('permission.models.role');
     }
 }

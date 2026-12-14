@@ -253,6 +253,15 @@ class User extends Authenticatable implements FilamentUser, HasAvatar, Auditable
         });
         static::deleted(fn(User $user) => $user->tokens()->delete());
 
+        // A new account can be decided once its email is confirmed (Google / Facebook: at sign-up).
+        // The approvers are told then, not before, so made-up addresses bother nobody.
+        static::updated(function (User $user) {
+            if ($user->wasChanged('email_verified_at') && $user->getOriginal('email_verified_at') === null
+                && $user->approved_at === null && ! $user->isInactive()) {
+                \App\Services\UserApprovers::tell($user);
+            }
+        });
+
         static::deleting(function ($user) {
             if ($user->schedules()->exists()) {
                 return false; // Prevent deletion if the user has schedules

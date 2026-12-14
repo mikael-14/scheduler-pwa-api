@@ -302,7 +302,7 @@ don't open (`ScheduleAdminAccessTest`).
 | `view_any_user` / `view_owned_user` | the users list / the list with only your own row (anyone else's page: 404) |
 | `update_any_user` / `update_owned_user` | edit others (see **never above yourself** below) / only yourself: name, email, avatar, language, notifications. The password only by its owner |
 | `create_user`, `delete_user`, `restore_user`, `restore_any_user` | create, delete (never yourself, nor someone with schedules; in bulk each person is checked as if alone), bring back users |
-| `approve_user` | approve new accounts: the Approve action (gives a role, never `Developer` unless you are a super admin, and tells the person), the dashboard counter and the users list filter |
+| `approve_user` | approve new accounts: the Approve action (gives a role, never `Developer` unless you are a super admin, and tells the person), the dashboard counter and the users list filter. With `view_any_user`: the same in the PWA's Users screen, and being told about new accounts |
 | `assign_role_user` | give roles to **others**: never your own, `Developer` only by a super admin, and only roles open to them or whose **Can be assigned by** lists one of their roles. Seeing the roles (`view_any_role`) is not enough |
 | `impersonate_user` | sign in as someone else who is active (never yourself, never above yourself) |
 | `view_any_role`, `view_role`, `create_role`, `update_role`, `delete_role` | manage roles (Shield's screen, the app's copy in `App\Filament\Resources\Roles`): never your own roles nor `Developer`, only roles whose permissions you have, and a role only gets permissions you have yourself (the others are dropped, with a warning). A super admin may do all of it, but nobody deletes the `Developer` role |
@@ -377,6 +377,7 @@ announcements with "email everyone").
 | the owner and participants | approved, rejected, cancelled, changed, booked for you, added / removed, marked "não compareceu" | being on the schedule |
 | approvers | a schedule waiting for approval, someone joined / left, someone marked "não compareceu" | `approve_schedule` or `update_status_schedule`, and a manager of the schedule's type. A type nobody (who may approve) manages: the people with `manage_all_schedule_type` |
 | who turned on "all notifications" | what happens on the agenda | `view_any_schedule` (approvers are not told twice) |
+| user approvers | a new account waiting for approval, once its email is confirmed (`NewUserPending`, `App\Services\UserApprovers`); it opens the person's page in the PWA | `approve_user` and `view_any_user` |
 | coverage alerts ("nobody yet for …") | a day nobody is approved for | `create_schedule` (they are asked to book), plus the rule's roles in `config/coverage.php` |
 | announcements | a message from an admin to everyone, some roles or some people | sent by `send_notification_log` |
 
@@ -430,6 +431,16 @@ The `approved` middleware answers 403 `email_unverified` before `pending`: the P
 | `POST / DELETE …/participation` | `participate_schedule` / `cancel_participation_schedule` | as `canJoin` / `canLeave` |
 | schedule types | `view_any_` / `view_` / `create_` / `update_` / `delete_schedule_type` | a type with schedules is not deleted |
 
+The PWA's Users screen (`api/users…`, `UserApprovalController`) needs `view_any_user` on every route;
+`view_owned_user` is not enough. Then, on the person (never yourself, never above yourself):
+
+| Route | Also needs |
+|---|---|
+| `GET users` (`search`, `status`, `role`, `page`), `GET users/{id}` | |
+| `POST users/{id}/approve` (`role_id`: a volunteer type) | `approve_user`, and a type you may give. 409 when already decided |
+| `POST users/{id}/reject` | `approve_user`. Nobody is told; undone in the admin panel only |
+| `PUT users/{id}/volunteer-type` (`role_id`) | `assign_role_user`, an approved person, a type you may give and a current one you may take away |
+
 Deleting schedules is not in the API (admin panel only). The API docs (`/docs/api`) open only
 locally (`APP_ENV=local`).
 
@@ -445,6 +456,7 @@ what would not work; the API checks everything again.
 | New schedule | `create_schedule` (an Externo never lands on the booking form) |
 | Edit schedule | `update_schedule`, and the schedule's own `can.update` (else: its details) |
 | Approvals (menu, badge, page) | `approve_schedule` or `update_status_schedule` |
+| Users / a person (menu, page) | `view_any_user`. The counter, approving and rejecting: also `approve_user`; changing the volunteer type: also `assign_role_user` |
 | Schedule types / new / edit | `view_any_schedule_type` / + `create_schedule_type` / `view_schedule_type` + `update_schedule_type` |
 | Home, notifications, profile, settings | any approved account |
 
@@ -555,7 +567,14 @@ permission: `approve_user` when approving an account, `assign_role_user` in the 
 decides who edits or deletes a role, together with `update_role` / `delete_role` and having all of
 its permissions. A new role starts open. The `Developer` role is only given by a super admin.
 
-It protects the *role*, not the permissions in it: whoever has `create_role` / `update_role` can still
+**Volunteer type** (column `roles.volunteer_type`, the switch on the role's page, changed only by a
+super admin) marks the roles a person has **at most one** of: Voluntário Experiente, Voluntário Novo
+and Externo. The migration marks those three by name; after that only the switch counts, so they can be
+renamed. They are the ones the PWA offers when approving someone or changing their type. Choosing one
+replaces the one they had and leaves their other roles (Admin, Approver...) alone. The admin panel
+refuses two types on the same person; someone who already had two keeps them until one is chosen.
+
+"Can be assigned by" protects the *role*, not the permissions in it: whoever has `create_role` / `update_role` can still
 put permissions they have in another role.
 
 Other notes:

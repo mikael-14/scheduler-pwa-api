@@ -15,7 +15,7 @@ use Illuminate\Database\Eloquent\Collection;
  * not approved, so it leaves the "Pending Users" count, can no longer sign in (panel or API) and
  * its email cannot register again. Nobody is told: no email, push or in-app notification.
  * Undone by turning "Active" back on in the user's form: the account is waiting again.
- * Who may reject is who may approve (RoleAssignment::mayApprove). Row and bulk action share it.
+ * Who may reject is who may approve (RoleAssignment::mayApprove). The row and bulk actions and the PWA share it.
  */
 class RejectUserAction
 {
@@ -78,10 +78,10 @@ class RejectUserAction
         return is_null($user->approved_at) && (bool) $user->status;
     }
 
-    /** False, and nothing is saved, when $user is not waiting or the signed-in user may not decide on them. */
-    public static function reject(User $user): bool
+    /** False, and nothing is saved, when $user is not waiting or $actor (by default who is signed in to the panel) may not decide on them. */
+    public static function reject(User $user, ?User $actor = null): bool
     {
-        if (! self::isPending($user) || ! RoleAssignment::mayApprove(Filament::auth()->user(), $user)) {
+        if (! self::isPending($user) || ! RoleAssignment::mayApprove($actor ?? Filament::auth()->user(), $user)) {
             return false;
         }
 

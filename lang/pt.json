@@ -673,5 +673,14 @@
     "Users rejected": "Utilizadores rejeitados",
     "No users were rejected": "Nenhum utilizador foi rejeitado",
     ":count user(s) rejected.": ":count utilizador(es) rejeitado(s).",
-    ":count skipped: already approved, already inactive or not yours to reject.": ":count ignorado(s): já aprovado(s), já inativo(s) ou sem permissão para rejeitar."
+    ":count skipped: already approved, already inactive or not yours to reject.": ":count ignorado(s): já aprovado(s), já inativo(s) ou sem permissão para rejeitar.",
+    "New user awaiting approval": "Novo utilizador a aguardar aprovação",
+    "User awaiting approval": "Utilizador a aguardar aprovação",
+    "Volunteer type": "Tipo de voluntário",
+    "A person has at most one of these roles. They are the ones offered in the app when approving someone or changing their type.": "Cada pessoa tem no máximo um destes grupos. São os que a aplicação propõe ao aprovar alguém ou ao mudar o seu tipo.",
+    "Choose only one volunteer type: :types.": "Escolha apenas um tipo de voluntário: :types.",
+    "Volunteer type changed.": "Tipo de voluntário alterado.",
+    "You may not change this user's volunteer type.": "Não pode alterar o tipo de voluntário deste utilizador.",
+    "You may not decide on this user or give this role.": "Não pode decidir sobre este utilizador ou atribuir este tipo.",
+    "This account was already decided.": "Já foi tomada uma decisão sobre esta conta."
 }

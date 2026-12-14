@@ -13,7 +13,7 @@ use Override;
 
 /**
  * Shield's page, saving only the permissions RoleManagement::allowed lets this person give, and
- * "Can be assigned by" only for a super admin.
+ * "Can be assigned by" and "Volunteer type" only for a super admin.
  */
 class EditRole extends ShieldEditRole
 {
@@ -21,6 +21,9 @@ class EditRole extends ShieldEditRole
 
     /** @var array<int>|null "Can be assigned by", kept apart: Shield would take it for permissions */
     protected ?array $assignerIds = null;
+
+    /** "Volunteer type", kept apart for the same reason; null: not sent (not a super admin) */
+    protected ?bool $volunteerType = null;
 
     #[Override]
     protected function mutateFormDataBeforeFill(array $data): array
@@ -34,6 +37,7 @@ class EditRole extends ShieldEditRole
     protected function mutateFormDataBeforeSave(array $data): array
     {
         $this->assignerIds = Arr::pull($data, RoleResource::ASSIGNERS);
+        $this->volunteerType = Arr::pull($data, RoleResource::VOLUNTEER_TYPE);
 
         $data = parent::mutateFormDataBeforeSave($data);
 
@@ -58,6 +62,10 @@ class EditRole extends ShieldEditRole
 
         if ($this->assignerIds !== null && RoleAssignment::isSuperAdmin(Filament::auth()->user())) {
             $this->record->setAssigners($this->assignerIds);
+        }
+
+        if ($this->volunteerType !== null && RoleAssignment::isSuperAdmin(Filament::auth()->user())) {
+            $this->record->markVolunteerType($this->volunteerType);
         }
     }
 }
