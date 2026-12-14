@@ -45,6 +45,7 @@ class SchedulesTable
     public static function configure(Table $table): Table
     {
         return $table
+            ->stackedOnMobile()
             ->columns([
                 TextColumn::make('schedule_type.name')
                     ->extraCellAttributes(['class' => 'flex items-center gap-2'])

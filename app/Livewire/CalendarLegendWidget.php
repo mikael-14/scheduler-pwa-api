@@ -87,7 +87,10 @@ class CalendarLegendWidget extends Widget implements HasForms, HasActions
                                 $this->submit();
                             }),
                     ])->buttonGroup(),
-                ])->extraAttributes(['class' => 'fi-vertical-align-end']),
+                ])
+                    // one under the other until there is room for all of them in a row
+                    ->from('xl')
+                    ->extraAttributes(['class' => 'fi-vertical-align-end']),
             ])->statePath('data');
     }
 

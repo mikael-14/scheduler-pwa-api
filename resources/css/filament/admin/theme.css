@@ -11,3 +11,49 @@
     --fc-list-event-hover-bg-color: var(--gray-800);
     --fc-border-color: var(--gray-700);
 }
+
+/* Calendar on a phone: usable, not pretty (the PWA is the mobile app) */
+@media (width < 48rem) {
+    /* the calendar first, its filters and legend below */
+    .calendar-legend-widget {
+        order: 1;
+    }
+
+    /* title on its own line, the buttons under it */
+    .filament-fullcalendar .fc-toolbar.fc-header-toolbar {
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: 0.5rem;
+        margin-top: 1rem;
+    }
+
+    /* the list's day rows: weekday and date on one line without touching */
+    .filament-fullcalendar .fc-list-day-cushion {
+        font-size: 0.75rem;
+    }
+
+    .filament-fullcalendar .fc-header-toolbar .fc-toolbar-chunk:nth-child(2) {
+        order: -1;
+        width: 100%;
+        text-align: center;
+    }
+
+    .filament-fullcalendar .fc-header-toolbar .fc-toolbar-title {
+        font-size: 1.125rem;
+    }
+
+    .filament-fullcalendar .fc-header-toolbar .fc-button {
+        padding: 0.375rem 0.5rem;
+        font-size: 0.8125rem;
+    }
+
+    /* month and week keep a readable width and scroll sideways inside the calendar */
+    .filament-fullcalendar .fc-view-harness {
+        overflow-x: auto;
+    }
+
+    .filament-fullcalendar .fc-dayGridMonth-view,
+    .filament-fullcalendar .fc-timeGridWeek-view {
+        min-width: 40rem;
+    }
+}

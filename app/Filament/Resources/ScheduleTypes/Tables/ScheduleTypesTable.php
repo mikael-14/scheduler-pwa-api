@@ -36,6 +36,7 @@ class ScheduleTypesTable
     public static function configure(Table $table): Table
     {
         return $table
+            ->stackedOnMobile()
             ->columns([
                 ColorColumn::make('color'),
                 TextColumn::make('name')

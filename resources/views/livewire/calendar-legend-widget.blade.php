@@ -1,4 +1,4 @@
-<x-filament-widgets::widget>
+<x-filament-widgets::widget class="calendar-legend-widget">
     <x-filament::section>
         <x-slot name="heading">
             {{ __('Legend') }}

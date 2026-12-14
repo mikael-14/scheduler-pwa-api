@@ -6,13 +6,13 @@
                 <li>
                     <a href="{{ $day['url'] }}"
                         @class([
-                            'flex items-center gap-3 rounded-lg px-2 py-1.5 text-sm transition hover:bg-gray-50 dark:hover:bg-white/5',
+                            'flex items-center gap-2 sm:gap-3 rounded-lg px-2 py-1.5 text-sm transition hover:bg-gray-50 dark:hover:bg-white/5',
                             'bg-primary-50 dark:bg-primary-500/10' => $day['isToday'],
                             'opacity-60' => $day['isPast'],
                         ])>
                         {{-- the day --}}
                         <span @class([
-                            'w-20 shrink-0 capitalize',
+                            'w-14 shrink-0 capitalize sm:w-20',
                             'font-semibold text-primary-700 dark:text-primary-400' => $day['isToday'],
                             'text-gray-700 dark:text-gray-300' => ! $day['isToday'],
                         ])>
@@ -20,13 +20,13 @@
                         </span>
 
                         {{-- people: approved (green) and pending (amber) --}}
-                        <span class="flex h-2.5 min-w-0 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-white/10"
+                        <span class="hidden h-2.5 min-w-0 flex-1 sm:flex overflow-hidden rounded-full bg-gray-100 dark:bg-white/10"
                             title="{{ __(':approved approved · :pending pending', ['approved' => $day['approved'], 'pending' => $day['pending']]) }}">
                             <span class="h-full bg-emerald-500" style="width: {{ $day['approved'] / $max * 100 }}%"></span>
                             <span class="h-full bg-amber-400" style="width: {{ $day['pending'] / $max * 100 }}%"></span>
                         </span>
 
-                        <span class="w-24 shrink-0 text-right tabular-nums text-gray-700 dark:text-gray-300">
+                        <span class="min-w-0 flex-1 text-right tabular-nums sm:w-24 sm:flex-none text-gray-700 dark:text-gray-300">
                             {{ trans_choice(':count person|:count people', $people) }}
                             @if ($day['pending'])
                                 <span class="text-xs text-amber-600 dark:text-amber-400">({{ $day['pending'] }}⏳)</span>

@@ -33,6 +33,7 @@ class UsersTable
     public static function configure(Table $table): Table
     {
         return $table
+            ->stackedOnMobile()
             ->columns([
                 UserColumn::make('username')
                     ->label(__('User'))

@@ -238,6 +238,10 @@ class CalendarWidget extends FullCalendarWidget
         if ($hours['max']) {
             $allConfig['slotMaxTime'] = $hours['max'];
         }
+        // seven columns do not fit a phone: it opens on the week's list (the other views stay a tap away)
+        if (preg_match('/Mobi/i', (string) request()->userAgent())) {
+            $allConfig['initialView'] = 'listWeek';
+        }
         if ($this->initialDate) {
             $allConfig['initialDate'] = $this->initialDate;
             $allConfig['initialView'] = 'timeGridDay';
