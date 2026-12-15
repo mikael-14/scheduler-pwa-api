@@ -157,12 +157,12 @@ class CalendarFeed
             $parts[] = $schedule->description;
         }
         if ($schedule->user) {
-            $parts[] = __('Owner') . ': ' . $schedule->user->name;
+            $parts[] = __('Booked by') . ': ' . $schedule->user->name;
         }
 
         $participants = $schedule->schedule_users->map(fn($su) => $su->user?->name)->filter()->values();
         if ($participants->isNotEmpty()) {
-            $parts[] = __('Participants') . ': ' . $participants->implode(', ');
+            $parts[] = __('Going with') . ': ' . $participants->implode(', ');
         }
 
         $parts[] = $url;

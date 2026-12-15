@@ -145,6 +145,30 @@ class ApprovalsOverviewTest extends TestCase
         $this->assertSame(0, $none['days'][1]['approved']['schedules']);
     }
 
+    public function test_inactive_and_ended_types_only_show_where_they_still_have_something(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-09 09:00'));
+        $lea = $this->approver();
+        $walks = $this->type('Walks', $lea);
+        $off = $this->type('Off', $lea, ['status' => false]);
+        $ended = $this->type('Ended', $lea, ['end' => '2026-12-01 00:00']);
+        $left = $this->type('Leftover', $lea, ['status' => false]);
+        $late = $this->on($left, 2, ScheduleStatus::Pending);      // still to decide
+
+        Sanctum::actingAs($lea);
+        $data = $this->getJson(self::URL)->assertOk()->json('data');
+
+        // the filter: the live type, and the retired one that still has something pending
+        $this->assertSame(['Leftover', 'Walks'], array_column($data['types'], 'name'));
+        // a day: only the live type's line
+        $this->assertSame([$walks->id], array_column($data['days'][0]['approved_by_type'], 'type_id'));
+        // the day it has a pending schedule, the retired type shows too
+        $this->assertSame([$left->id, $walks->id], array_column($data['days'][2]['approved_by_type'], 'type_id'));
+        $this->assertSame([$late->id], array_column($data['days'][2]['pending'], 'id'));
+        $this->assertNotContains($off->id, array_column($data['days'][2]['approved_by_type'], 'type_id'));
+        $this->assertNotContains($ended->id, array_column($data['days'][2]['approved_by_type'], 'type_id'));
+    }
+
     public function test_slots_of_the_day_with_how_they_are_filled(): void
     {
         $this->travelTo(Carbon::parse('2026-12-09 09:00'));

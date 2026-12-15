@@ -35,6 +35,8 @@ class ApprovalsOverview
     {
         $today = CarbonImmutable::today();
         $types = static::types($user);
+        // inactive or ended types: no lines of their own, only where they still have something
+        $retired = $types->filter(fn(ScheduleType $type) => static::isRetired($type))->pluck('id');
         $chosen = $typeIds === [] ? null : array_values(array_intersect($types->pluck('id')->all(), $typeIds));
 
         $pending = static::pendingQuery($user)
@@ -63,22 +65,42 @@ class ApprovalsOverview
             ->when($chosen !== null, fn($list) => $list->whereIn('id', $chosen))
             ->pluck('id')->all());
 
+        // per day, the shown types minus the retired ones that have nothing approved or pending on it
+        $shownOn = function (string $date) use ($shown, $retired, $approved, $byDay) {
+            $pendingTypes = ($byDay[$date] ?? collect())->pluck('schedule_type_id');
+
+            return $shown->filter(fn(int $id) => ! $retired->contains($id)
+                || ($approved[$date]['types'][$id]['schedules'] ?? 0) > 0
+                || $pendingTypes->contains($id))->values();
+        };
+
+        // the filter offers a retired type only while it has something pending
+        $pendingTypeIds = static::pendingQuery($user)->distinct()->pluck('schedule_type_id');
+        $offered = $types->filter(fn(ScheduleType $type) => ! $retired->contains($type->id)
+            || $pendingTypeIds->contains($type->id)
+            || in_array($type->id, $chosen ?? [], true));
+
         return [
-            'types' => $types->map(fn(ScheduleType $type) => $type->only(['id', 'name', 'color', 'uses_slots']))->values()->all(),
+            'types' => $offered->map(fn(ScheduleType $type) => $type->only(['id', 'name', 'color', 'uses_slots']))->values()->all(),
             // the whole work list, whatever the filter (for the menu's badge)
             'pending_total' => static::pendingQuery($user)->count(),
             'past' => $past->map(fn(Schedule $schedule) => static::item($schedule, $user))->values()->all(),
-            'days' => $dates->map(fn(string $date) => [
-                'date' => $date,
-                'approved' => Arr::only($approved[$date], ['schedules', 'people']),
-                // per shown type, what is approved (zeros included: an uncovered type shows)
-                'approved_by_type' => $shown->map(fn(int $id) => [
-                    'type_id' => $id,
-                    ...($approved[$date]['types'][$id] ?? ['schedules' => 0, 'people' => 0]),
-                ])->values()->all(),
-                'pending' => ($byDay[$date] ?? collect())->map(fn(Schedule $schedule) => static::item($schedule, $user))->values()->all(),
-                'slots' => $slots[$date] ?? [],
-            ])->all(),
+            'days' => $dates->map(function (string $date) use ($shownOn, $approved, $byDay, $slots, $user) {
+                $onDay = $shownOn($date);
+
+                return [
+                    'date' => $date,
+                    'approved' => Arr::only($approved[$date], ['schedules', 'people']),
+                    // per shown type, what is approved (zeros included: an uncovered type shows)
+                    'approved_by_type' => $onDay->map(fn(int $id) => [
+                        'type_id' => $id,
+                        ...($approved[$date]['types'][$id] ?? ['schedules' => 0, 'people' => 0]),
+                    ])->values()->all(),
+                    'pending' => ($byDay[$date] ?? collect())->map(fn(Schedule $schedule) => static::item($schedule, $user))->values()->all(),
+                    'slots' => array_values(array_filter($slots[$date] ?? [],
+                        fn(array $slot) => $onDay->contains($slot['schedule_type']['id'] ?? null))),
+                ];
+            })->all(),
         ];
     }
 
@@ -129,8 +151,15 @@ class ApprovalsOverview
     private static function types(User $user): Collection
     {
         return ScheduleTypeScope::scope(ScheduleType::query(), $user, 'id')
+            ->withMax('slots', 'end')
             ->orderBy('name')
-            ->get(['id', 'name', 'color', 'uses_slots']);
+            ->get(['id', 'name', 'color', 'uses_slots', 'status', 'end']);
+    }
+
+    /** Switched off, or its end date / last slot has passed (ScheduleTypeRules::hasEnded). */
+    private static function isRetired(ScheduleType $type): bool
+    {
+        return ! $type->status || (new ScheduleTypeRules($type))->hasEnded();
     }
 
     /**

@@ -56,7 +56,7 @@ class ScheduleInfolist
                             ->label(__('Status'))
                             ->badge(),
                         TextEntry::make('user.display_name')
-                            ->label(__('User'))
+                            ->label(__('Booked by'))
                             ->placeholder('-'),
                         TextEntry::make('start')
                             ->label(__('Start'))
@@ -93,12 +93,12 @@ class ScheduleInfolist
 
                     ])->columnSpan('full')
                     ->columns(2),
-                Section::make(__('Participants'))
-                    ->heading(__('Participants'))
+                Section::make(__('Going with'))
+                    ->heading(__('Going with'))
                     ->columnSpanFull()
                     ->schema([
                         RepeatableEntry::make('schedule_users')
-                            ->label(__('Participants'))
+                            ->label(__('Going with'))
                             ->table([
                                 TableColumn::make('Name'),
                                 TableColumn::make('Status'),

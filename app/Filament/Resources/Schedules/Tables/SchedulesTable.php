@@ -60,7 +60,7 @@ class SchedulesTable
                     ->searchable()
                     ->sortable(),
                 UserColumn::make('user')
-                    ->label(__('Assigned To'))
+                    ->label(__('Booked by'))
                     ->wrapped(false)
                     ->tooltip(fn($record) => $record->description)
                     ->sortable()
@@ -103,7 +103,7 @@ class SchedulesTable
                     ->placeholder('-')
                     ->toggleable(isToggledHiddenByDefault: true),
                 TextColumn::make('schedule_users.user.name')
-                    ->label(__('Participants'))
+                    ->label(__('Going with'))
                     ->badge()
                     ->color(function (string $state, $record) {
                         // Find the relation item matching the current badge's user name
@@ -207,7 +207,7 @@ class SchedulesTable
                     ->options(ScheduleStatus::class)
                     ->multiple(),
                 UserSelectFilter::make('assigned_to')
-                    ->label(__('Assigned To'))
+                    ->label(__('Booked by'))
                     ->relationship('user', 'name')
                     ->searchable()
                     ->preload()
@@ -216,7 +216,7 @@ class SchedulesTable
                     ->indicateUsing(function (array $data): array {
                         $names = \App\Models\User::query()->whereKey($data['values'] ?? [])->orderBy('name')->pluck('name');
 
-                        return $names->isEmpty() ? [] : [__('Assigned To') . ': ' . $names->join(', ')];
+                        return $names->isEmpty() ? [] : [__('Booked by') . ': ' . $names->join(', ')];
                     })
                     ->columnSpan(3),
                 // someone's schedules: the ones they own or take part in

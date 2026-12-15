@@ -49,7 +49,7 @@ class ScheduleForm
                     ->required(),
                 // the owner: you, unless you may book for / hand over to others (also enforced on save)
                 UserSelect::make('user_id')
-                    ->label(__('Select User'))
+                    ->label(__('Booked by'))
                     // primary type: nobody who only joins approved schedules (e.g. an Externo)
                     ->relationship('user', 'name', fn(\Illuminate\Database\Eloquent\Builder $query, Get $get, $record) => ScheduleAccess::scopePossibleOwners(
                         $query,
@@ -160,6 +160,7 @@ class ScheduleForm
                     ->disabled(fn($record) => self::onlyDescription($record) && ! ScheduleAccess::canApprove(Filament::auth()->user(), $record instanceof \App\Models\Schedule ? $record : null))
                     ->columnSpanFull(),
                 Repeater::make('schedules')
+                    ->label(__('Going with'))
                     // a slot's maximum of people counts everyone on it, this schedule's owner too
                     ->maxItems(fn(Get $get, $record) => self::slotRoom($get, $record))
                     ->defaultItems(0)

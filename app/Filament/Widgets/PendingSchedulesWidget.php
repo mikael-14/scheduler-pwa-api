@@ -73,7 +73,7 @@ class PendingSchedulesWidget extends TableWidget
                         ->label(__('Type'))
                         ->state(fn(Schedule $record) => $record->schedule_type?->name),
                     TextEntry::make('owner')
-                        ->label(__('Assigned To'))
+                        ->label(__('Booked by'))
                         ->state(fn(Schedule $record) => $record->user?->name)
                         ->placeholder('-'),
                     TextEntry::make('period_start')
@@ -87,7 +87,7 @@ class PendingSchedulesWidget extends TableWidget
                         ->state(fn(Schedule $record) => $record->end?->format(config('app.date_time_format')))
                         ->placeholder('-'),
                     TextEntry::make('people')
-                        ->label(__('Participants'))
+                        ->label(__('Going with'))
                         ->state(fn(Schedule $record) => $record->schedule_users->pluck('user.display_name')->filter()->all())
                         ->badge()
                         ->placeholder('-')
@@ -167,7 +167,7 @@ class PendingSchedulesWidget extends TableWidget
                 TextColumn::make('schedule_type.name')
                     ->label(__('Type')),
                 TextColumn::make('user.name')
-                    ->label(__('Assigned To'))
+                    ->label(__('Booked by'))
                     ->placeholder('-')
                     // searchable on the name column; "(Inactive)" added for display only
                     ->formatStateUsing(fn($state, Schedule $record) => $record->user?->display_name ?? $state)
@@ -178,7 +178,7 @@ class PendingSchedulesWidget extends TableWidget
                     ->tooltip(fn(Schedule $record) => PrimaryScheduleRule::scheduleProblem($record))
                     ->searchable(),
                 TextColumn::make('schedule_users.user.display_name')
-                    ->label(__('Participants'))
+                    ->label(__('Going with'))
                     ->badge()
                     ->visible(! $compact)
                     ->placeholder('-'),
