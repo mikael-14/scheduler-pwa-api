@@ -38,7 +38,8 @@ class UsersTable
                 UserColumn::make('username')
                     ->label(__('User'))
                     ->state(fn(User $record) => $record)
-                    ->searchable(),
+                    // 'username' is only this column's key: users has no such column, search the name
+                    ->searchable(['name']),
                 TextColumn::make('email')
                     ->label(__('Email'))
                     ->searchable()
