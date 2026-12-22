@@ -60,7 +60,7 @@ class ScheduleReopen
             $schedule->save();
 
             return $others;
-        }));
+        }), kind: \App\Models\ScheduleMessage::KIND_REOPENED);
 
         static::tellTheOthers($schedule, $dropped, $user, ScheduleMessages::clean((string) $message) ?: null);
 

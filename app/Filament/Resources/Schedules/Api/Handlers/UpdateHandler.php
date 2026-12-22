@@ -89,7 +89,7 @@ class UpdateHandler extends ApprovedHandler
                 // the schedule goes on: the notice that the old owner left quotes the message, so
                 // posting it tells nobody again
                 if (filled($cancelMessage)) {
-                    \App\Services\ScheduleMessages::post($schedule, $actor, $cancelMessage, notify: false);
+                    \App\Services\ScheduleMessages::post($schedule, $actor, $cancelMessage, notify: false, kind: \App\Models\ScheduleMessage::KIND_LEFT);
                 }
 
                 return static::sendSuccessResponse(

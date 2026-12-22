@@ -220,12 +220,16 @@ class AdminScheduleDecisionsTest extends TestCase
             return $participant;
         });
         $this->assertTrue(ScheduleUser::onlyTrashed()->whereKey($back->id)->exists());
+        $going = $this->person(self::VOLUNTEER, 'Maria Going');
+        ScheduleUser::withoutEvents(fn() => ScheduleUser::create(['schedule_id' => $schedule->id, 'user_id' => $going->id, 'status' => ScheduleStatus::Pending]));
         $admin = $this->person(['view_any_schedule', 'view_schedule', 'view_inactive_schedule', 'update_any_schedule', 'update_schedule', ScheduleTypeScope::MANAGE_ALL], 'Admin');
 
         $this->actingAs($admin);
         Livewire::test(\App\Filament\Resources\Schedules\Pages\ViewSchedule::class, ['record' => $schedule->id])
             ->assertSee('Bring water')
-            ->assertSee(__('Written by :name', ['name' => 'Owner']));
+            ->assertSee(__('Written by :name', ['name' => 'Owner']))
+            // who goes with it: a chip with their status
+            ->assertSee('Maria Going · ' . ScheduleStatus::Pending->getLabel());
         Filament::setCurrentPanel('admin');
         $cancelled = Livewire::test(\App\Filament\Resources\Schedules\RelationManagers\CancelledParticipantsRelationManager::class, [
             'ownerRecord' => $schedule->fresh(),

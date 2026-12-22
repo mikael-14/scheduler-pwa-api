@@ -100,7 +100,7 @@ class ViewSchedule extends ViewRecord
                     // the notice that the owner left quotes it, so posting it tells nobody again
                     if (ScheduleMessages::announcing($message, fn() => ScheduleParticipation::handOver($record))) {
                         if (filled($message)) {
-                            ScheduleMessages::post($record, $user, $message, notify: false);
+                            ScheduleMessages::post($record, $user, $message, notify: false, kind: \App\Models\ScheduleMessage::KIND_LEFT);
                         }
                         $record->refresh()->load(['schedule_users', 'cancelled_schedule_users']);
                         Notification::make()
@@ -233,7 +233,7 @@ class ViewSchedule extends ViewRecord
                 ->action(function (Schedule $record, array $data) {
                     $user = Filament::auth()->user();
                     ScheduleMessages::withDecision($record, $user, $data['message'] ?? null, true,
-                        fn() => ScheduleParticipation::leave($user, $record));
+                        fn() => ScheduleParticipation::leave($user, $record), kind: \App\Models\ScheduleMessage::KIND_LEFT);
                     $record->load(['schedule_users', 'cancelled_schedule_users']);
                     Notification::make()->title(__('Your attendance was cancelled'))
                         ->body(__('You can join again until it starts.'))

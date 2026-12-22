@@ -24,11 +24,13 @@ class ScheduleMessages
      * Post a message and tell the owner and the people on the schedule (not its author). Without
      * $notify nobody is told: another notice carries it (a decision, see withDecision).
      */
-    public static function post(Schedule $schedule, User $author, string $body, bool $notify = true): ScheduleMessage
+    public static function post(Schedule $schedule, User $author, string $body, bool $notify = true, ?string $kind = null): ScheduleMessage
     {
         $message = $schedule->messages()->create([
             'user_id' => $author->id,
             'body' => static::clean($body),
+            // the decision it came with (withDecision), shown with it in the thread
+            'kind' => $kind,
         ]);
 
         if ($notify) {
@@ -52,19 +54,26 @@ class ScheduleMessages
      * (ScheduleStatusChanged, MarkedNotShown, ScheduleJoinedOrLeft) quotes it, so the message itself
      * tells nobody again, unless $notify (a decision with no such notice).
      *
+     * The message is marked with the decision ($kind): by default the status the save left the
+     * schedule in, when it changed; a decision that is not a status change names it (KIND_LEFT...).
+     *
      * @template T
      * @param  callable(): T  $save
      * @return T
      */
-    public static function withDecision(Schedule $schedule, User $author, ?string $text, bool $post, callable $save, bool $notify = false): mixed
+    public static function withDecision(Schedule $schedule, User $author, ?string $text, bool $post, callable $save, bool $notify = false, ?string $kind = null): mixed
     {
         $text = filled($text) ? static::clean((string) $text) : null;
         $post = $post && $text !== null;
+        $before = $schedule->status;
 
         $result = static::announcing($post ? $text : null, $save);
 
         if ($post) {
-            static::post($schedule, $author, $text, $notify);
+            $after = Schedule::withTrashed()->whereKey($schedule->getKey())->value('status');
+            $after = $after instanceof \App\Enums\ScheduleStatus ? $after : \App\Enums\ScheduleStatus::tryFrom((string) $after);
+            $kind ??= $after && $after !== $before ? $after->value : null;
+            static::post($schedule, $author, $text, $notify, $kind);
         }
 
         return $result;

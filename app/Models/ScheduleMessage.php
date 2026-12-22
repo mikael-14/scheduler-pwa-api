@@ -21,6 +21,8 @@ use OwenIt\Auditing\Contracts\Auditable;
  * @property int $schedule_id
  * @property int|null $user_id
  * @property string $body
+ * @property string|null $kind the decision it was posted with: a ScheduleStatus value, KIND_LEFT or
+ *                             KIND_REOPENED; null for a plain message
  * @property Carbon|null $edited_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -36,10 +38,17 @@ class ScheduleMessage extends Model implements Auditable
 
     protected $table = 'schedule_messages';
 
+    /** Not a schedule status: whoever posted it left the schedule (or cancelled their own place). */
+    public const KIND_LEFT = 'left';
+
+    /** Not a schedule status: its owner put it back on after cancelling it (ScheduleReopen). */
+    public const KIND_REOPENED = 'reopened';
+
     protected $fillable = [
         'schedule_id',
         'user_id',
         'body',
+        'kind',
     ];
 
     protected $casts = [
@@ -62,6 +71,17 @@ class ScheduleMessage extends Model implements Auditable
     public static function editMinutes(): int
     {
         return max(0, (int) config('schedule_messages.edit_minutes', 15));
+    }
+
+    /** The decision it was posted with, in words (the admin panel); null for a plain message. */
+    public function kindLabel(): ?string
+    {
+        return match ($this->kind) {
+            null, '' => null,
+            self::KIND_LEFT => __('Left the schedule'),
+            self::KIND_REOPENED => __('Reopened'),
+            default => \App\Enums\ScheduleStatus::tryFrom($this->kind)?->getLabel() ?? $this->kind,
+        };
     }
 
     public static function maxLength(): int

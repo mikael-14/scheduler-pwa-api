@@ -7,8 +7,6 @@ use App\Models\Schedule;
 use BladeUI\Icons\Components\Icon;
 use Filament\Infolists\Components\ColorEntry;
 use Filament\Infolists\Components\IconEntry;
-use Filament\Infolists\Components\RepeatableEntry;
-use Filament\Infolists\Components\RepeatableEntry\TableColumn;
 use Filament\Infolists\Components\TextEntry;
 use App\Services\PrimaryScheduleRule;
 use Filament\Schemas\Components\Callout;
@@ -99,20 +97,17 @@ class ScheduleInfolist
                     ->heading(__('Going with'))
                     ->columnSpanFull()
                     ->schema([
-                        RepeatableEntry::make('schedule_users')
-                            ->label(__('Going with'))
-                            ->table([
-                                TableColumn::make(__('Name')),
-                                TableColumn::make(__('Status')),
-                            ])
-                            ->schema([
-                                TextEntry::make('user.display_name')
-                                    ->label(__('Name'))
-                                    ->placeholder('-'),
-                                TextEntry::make('status')
-                                    ->label(__('Status'))
-                                    ->badge(),
-                            ])
+                        // one chip per person, in the colour and icon of their status (as the
+                        // schedules list): side by side, wrapping, instead of a full-width table
+                        TextEntry::make('participants')
+                            ->hiddenLabel()
+                            ->state(fn(Schedule $record) => $record->schedule_users->pluck('id')->all())
+                            ->badge()
+                            ->formatStateUsing(fn($state, Schedule $record) => ($participant = $record->schedule_users->firstWhere('id', $state))
+                                ? ($participant->user?->display_name ?? '-') . ' · ' . ($participant->status?->getLabel() ?? '')
+                                : '-')
+                            ->color(fn($state, Schedule $record) => $record->schedule_users->firstWhere('id', $state)?->status?->getColor() ?? 'gray')
+                            ->icon(fn($state, Schedule $record) => $record->schedule_users->firstWhere('id', $state)?->status?->getIcon()),
                     ])->visible(fn(Schedule $record) => $record->schedule_users()->exists()),
             ]);
     }

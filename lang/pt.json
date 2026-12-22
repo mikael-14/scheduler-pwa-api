@@ -731,5 +731,8 @@
     "Written by :name": "Escrito por :name",
     "Written by :name · :date": "Escrito por :name · :date",
     "Back on once the schedule is approved again": "Volta quando o agendamento for aprovado de novo",
-    "Cancelled schedule put back on, can join": "Agendamento cancelado reaberto, pode participar"
+    "Cancelled schedule put back on, can join": "Agendamento cancelado reaberto, pode participar",
+    "Decision": "Decisão",
+    "Left the schedule": "Saiu do agendamento",
+    "Reopened": "Reaberto"
 }

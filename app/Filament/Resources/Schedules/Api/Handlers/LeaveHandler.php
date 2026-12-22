@@ -58,7 +58,7 @@ class LeaveHandler extends ApprovedHandler
         ])['message'] ?? null;
 
         // the leave notice quotes it, so posting it tells nobody again
-        ScheduleMessages::withDecision($schedule, $actor, $message, true, fn() => ScheduleParticipation::leave($actor, $schedule));
+        ScheduleMessages::withDecision($schedule, $actor, $message, true, fn() => ScheduleParticipation::leave($actor, $schedule), kind: \App\Models\ScheduleMessage::KIND_LEFT);
 
         return static::sendSuccessResponse(
             new ScheduleTransformer($schedule->fresh(ScheduleTransformer::RELATIONS)),

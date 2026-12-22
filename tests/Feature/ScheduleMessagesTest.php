@@ -125,6 +125,7 @@ class ScheduleMessagesTest extends TestCase
         Sanctum::actingAs($maria);
         $thread = $this->getJson(self::URL . "/{$schedule->id}/messages")->assertOk()->json('data');
         $this->assertCount(1, $thread);
+        $this->assertNull($thread[0]['kind']); // a plain message, no decision with it
         $this->assertFalse($thread[0]['can']['edit']);
         $this->assertFalse($thread[0]['can']['delete']);
     }

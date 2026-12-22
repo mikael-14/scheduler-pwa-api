@@ -36,6 +36,8 @@ class ScheduleMessageTransformer extends JsonResource
                 'inactive' => $author->isInactive(),
             ] : null,
             'body' => $deleted ? null : $message->body,
+            // the decision it was posted with (approved, cancelled, left, reopened...); null: plain
+            'kind' => $deleted ? null : $message->kind,
             'deleted' => $deleted,
             'edited' => ! $deleted && $message->edited_at !== null,
             'created_at' => $message->created_at?->toIso8601String(),

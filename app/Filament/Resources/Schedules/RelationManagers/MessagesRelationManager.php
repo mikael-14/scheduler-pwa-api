@@ -80,6 +80,13 @@ class MessagesRelationManager extends RelationManager
                 TextColumn::make('user.display_name')
                     ->label(__('Author'))
                     ->placeholder('-'),
+                // posted with a decision (approved, cancelled, left...): which one
+                TextColumn::make('kind')
+                    ->label(__('Decision'))
+                    ->badge()
+                    ->color('gray')
+                    ->formatStateUsing(fn(ScheduleMessage $record) => $record->trashed() ? null : $record->kindLabel())
+                    ->placeholder('-'),
                 TextColumn::make('body')
                     ->label(__('Message'))
                     ->wrap()

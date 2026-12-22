@@ -200,6 +200,10 @@ class ScheduleLifecycleTest extends TestCase
         $message = $schedule->messages()->sole();
         $this->assertSame('The van broke down', $message->body);
         $this->assertSame($admin->id, $message->user_id);
+        // shown in the thread as the cancel it came with
+        $this->assertSame('cancelled', $message->kind);
+        Sanctum::actingAs($this->owner);
+        $this->assertSame('cancelled', $this->getJson(self::URL . "/{$schedule->id}/messages")->assertOk()->json('data.0.kind'));
 
         // the cancel notice quotes it; no separate notice for the message
         \Illuminate\Support\Facades\Notification::assertSentTo($participant, \App\Notifications\ScheduleStatusChanged::class,
@@ -222,6 +226,7 @@ class ScheduleLifecycleTest extends TestCase
         $message = $schedule->messages()->sole();
         $this->assertSame('Sick today', $message->body);
         $this->assertSame($leaver->id, $message->user_id);
+        $this->assertSame(\App\Models\ScheduleMessage::KIND_LEFT, $message->kind);
 
         foreach ([$this->owner, $other] as $person) {
             \Illuminate\Support\Facades\Notification::assertSentTo($person, \App\Notifications\ScheduleJoinedOrLeft::class,
@@ -248,6 +253,8 @@ class ScheduleLifecycleTest extends TestCase
 
         $this->assertSame($successor->id, $schedule->fresh()->user_id);
         $this->assertSame('Cannot make it', $schedule->messages()->sole()->body);
+        // the owner gave up their own place: left, the schedule goes on
+        $this->assertSame(\App\Models\ScheduleMessage::KIND_LEFT, $schedule->messages()->sole()->kind);
         \Illuminate\Support\Facades\Notification::assertSentTo($successor, \App\Notifications\ScheduleJoinedOrLeft::class,
             fn($notification) => str_contains($notification->toDatabase($successor)['body'], 'Cannot make it'));
         \Illuminate\Support\Facades\Notification::assertNotSentTo($successor, \App\Notifications\ScheduleMessagePosted::class);
@@ -268,6 +275,7 @@ class ScheduleLifecycleTest extends TestCase
             ->assertJsonPath('data.status', 'pending')
             ->assertJsonPath('data.can.reopen', false);
         $this->assertSame('I can make it after all', $schedule->messages()->sole()->body);
+        $this->assertSame(\App\Models\ScheduleMessage::KIND_REOPENED, $schedule->messages()->sole()->kind);
         \Illuminate\Support\Facades\Notification::assertSentTo($approver, \App\Notifications\SchedulePendingApproval::class);
     }
 
@@ -309,6 +317,7 @@ class ScheduleLifecycleTest extends TestCase
             ->assertJsonPath('data.status', 'pending');
         $this->assertStringContainsString('Approved by mistake', $schedule->fresh()->internal_note);
         $this->assertSame('Approved by mistake', $schedule->messages()->sole()->body);
+        $this->assertSame('pending', $schedule->messages()->sole()->kind);
         \Illuminate\Support\Facades\Notification::assertSentTo($this->owner, \App\Notifications\ScheduleMessagePosted::class);
 
         // cancelled for everyone, the message kept for the staff only
@@ -435,6 +444,7 @@ class ScheduleLifecycleTest extends TestCase
         $this->assertStringContainsString('Full that day', $posted->fresh()->internal_note);
         $this->assertStringContainsString('Staff only', $kept->fresh()->internal_note);
         $this->assertSame('Full that day', $posted->messages()->sole()->body);
+        $this->assertSame('rejected', $posted->messages()->sole()->kind);
         $this->assertSame(0, $kept->messages()->count());
 
         \Illuminate\Support\Facades\Notification::assertSentTo($this->owner, \App\Notifications\ScheduleStatusChanged::class,
