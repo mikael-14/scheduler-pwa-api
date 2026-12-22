@@ -26,7 +26,11 @@ class ScheduleJoinedOrLeft extends AppNotification
         /** someone else did it (added / removed), not the person themselves (joined / left) */
         private readonly bool $byOthers = false,
     ) {
+        $this->message = $joined ? null : \App\Services\ScheduleMessages::announced();
     }
+
+    /** What the person who left wrote, also posted in the schedule's messages (ScheduleMessages::withDecision). */
+    private readonly ?string $message;
 
     protected function title(): string
     {
@@ -53,7 +57,9 @@ class ScheduleJoinedOrLeft extends AppNotification
     /** In the app and on the phone: the email's first sentence (who, what and when). */
     protected function body(): string
     {
-        return $this->mailLines()[0];
+        $body = $this->mailLines()[0];
+
+        return filled($this->message) ? $body . "\n“" . $this->message . '”' : $body;
     }
 
     protected function path(): string
@@ -89,6 +95,7 @@ class ScheduleJoinedOrLeft extends AppNotification
                 $this->byOthers => __('The attendance of :name at :type on :date (by :owner) was cancelled.', $what),
                 default => __(':name cancelled their attendance at :type on :date (by :owner).', $what),
             },
+            filled($this->message) ? '“' . $this->message . '”' : null,
             __('They are no longer counted among the people going. They can join again until it starts.'),
         ]));
     }

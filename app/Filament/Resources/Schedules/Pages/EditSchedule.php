@@ -9,6 +9,7 @@ use Filament\Actions\RestoreAction;
 use Filament\Actions\ViewAction;
 use App\Services\PrimaryScheduleRule;
 use App\Services\ScheduleAccess;
+use App\Services\ScheduleParticipation;
 use Filament\Facades\Filament;
 use Filament\Resources\Pages\EditRecord;
 use Illuminate\Database\Eloquent\Model;
@@ -36,14 +37,37 @@ class EditSchedule extends EditRecord
     /** The participants in the form are saved after the schedule; the primary rule counts them already. */
     protected function handleRecordUpdate(Model $record, array $data): Model
     {
-        // the slot it moves to (or stays on) locked while the room is checked on save
-        return \App\Services\ScheduleSlots::withSlotLocked(
-            $data['schedule_type_slot_id'] ?? $record->schedule_type_slot_id,
-            fn() => PrimaryScheduleRule::withCompanions(
-                collect($this->data['schedules'] ?? [])->pluck('user_id')->all(),
-                fn() => parent::handleRecordUpdate($record, $data)
-            )
-        );
+        // its owner cancelling with people on it: the rest is saved, then it is handed over to the
+        // first participant (ScheduleParticipation::saveFromForm)
+        $this->newOwner = ScheduleParticipation::saveFromForm($record, $data, fn(array $data) =>
+            // the slot it moves to (or stays on) locked while the room is checked on save
+            \App\Services\ScheduleSlots::withSlotLocked(
+                $data['schedule_type_slot_id'] ?? $record->schedule_type_slot_id,
+                fn() => PrimaryScheduleRule::withCompanions(
+                    collect($this->data['schedules'] ?? [])->pluck('user_id')->all(),
+                    fn() => parent::handleRecordUpdate($record, $data)
+                )
+            ));
+
+        return $record;
+    }
+
+    /** Set when the owner's cancel handed the schedule over: it is not theirs to edit any more. */
+    private ?\App\Models\User $newOwner = null;
+
+    protected function getSavedNotificationTitle(): ?string
+    {
+        return $this->newOwner
+            // who takes it over is handled by the system: not named
+            ? __('Your participation was cancelled. The schedule goes on for the other participants.')
+            : parent::getSavedNotificationTitle();
+    }
+
+    protected function getRedirectUrl(): ?string
+    {
+        return $this->newOwner
+            ? ScheduleResource::getUrl('infolist', ['record' => $this->getRecord()])
+            : parent::getRedirectUrl();
     }
 
     protected function getHeaderActions(): array

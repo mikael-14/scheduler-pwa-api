@@ -6,6 +6,7 @@ use App\Filament\Resources\Schedules\Api\Transformers\ScheduleTransformer;
 use App\Filament\Resources\Schedules\ScheduleResource;
 use App\Http\Handlers\ApprovedHandler;
 use App\Services\ScheduleAccess;
+use App\Services\ScheduleMessages;
 use Illuminate\Http\Request;
 use Rupadana\ApiService\Http\Handlers;
 
@@ -41,8 +42,12 @@ class ApproveHandler extends ApprovedHandler
      */
     public function handler(Request $request)
     {
-        // Optional reason, appended to the schedule's internal note (staff only)
-        $data = $request->validate(['message' => ['nullable', 'string', 'max:1000']]);
+        // Optional reason, appended to the schedule's internal note (staff only) and, unless
+        // post_message is false, posted in its messages for the people on it
+        $data = $request->validate([
+            'message' => ['nullable', 'string', 'max:1000'],
+            'post_message' => ['sometimes', 'boolean'],
+        ]);
 
         $schedule = static::getModel()::with('schedule_users')->find($request->route('id'));
 
@@ -67,9 +72,10 @@ class ApproveHandler extends ApprovedHandler
             ], 422);
         }
 
-        $this->target === ScheduleStatus::Approved
-            ? $schedule->approve($data['message'] ?? null)
-            : $schedule->reject($data['message'] ?? null);
+        $message = $data['message'] ?? null;
+        ScheduleMessages::withDecision($schedule, $actor, $message, $request->boolean('post_message', true), fn() => $this->target === ScheduleStatus::Approved
+            ? $schedule->approve($message)
+            : $schedule->reject($message));
 
         return static::sendSuccessResponse(
             new ScheduleTransformer($schedule->fresh('schedule_users')),

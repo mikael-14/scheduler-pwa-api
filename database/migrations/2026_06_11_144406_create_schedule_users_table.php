@@ -17,7 +17,6 @@ public function up(): void
             $table->foreignId('schedule_id')->constrained()->onDelete('cascade');
             $table->foreignId('user_id')->constrained()->onDelete('cascade');
             $table->enum('status', ScheduleStatus::cases())->default(ScheduleStatus::Pending->value);
-            $table->string('description')->nullable();
             $table->timestamps();
             // Prevents a user from being invited to the same schedule multiple times
             $table->unique(['schedule_id', 'user_id']);

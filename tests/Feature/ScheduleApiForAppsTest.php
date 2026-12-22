@@ -312,4 +312,26 @@ class ScheduleApiForAppsTest extends TestCase
         Sanctum::actingAs($this->user(['view_any_schedule']));
         $this->getJson(self::URL . '/form-options')->assertForbidden();
     }
+
+    public function test_the_edit_form_offers_the_status_to_who_may_change_it(): void
+    {
+        $type = $this->type();
+        $owner = $this->user(self::MEMBER);
+        $admin = $this->user([...self::MEMBER, 'update_status_schedule', 'approve_schedule', 'update_any_schedule']);
+        $approved = $this->schedule($owner, $type, ScheduleStatus::Approved);
+
+        // its owner: no choice
+        Sanctum::actingAs($owner);
+        $this->assertSame([], $this->getJson(self::URL . "/{$approved->id}")->assertOk()->json('data.can.statuses'));
+
+        // an admin: the current one first, then the others it may take (not shown only once it started)
+        Sanctum::actingAs($admin);
+        $statuses = $this->getJson(self::URL . "/{$approved->id}")->assertOk()->json('data.can.statuses');
+        $this->assertSame('approved', $statuses[0]);
+        $this->assertEqualsCanonicalizing(['approved', 'pending', 'cancelled', 'rejected'], $statuses);
+
+        // approved by mistake: back to pending from the edit form
+        $this->patchJson(self::URL . "/{$approved->id}", ['status' => 'pending'])->assertOk();
+        $this->assertSame(ScheduleStatus::Pending, $approved->fresh()->status);
+    }
 }

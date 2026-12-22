@@ -13,7 +13,7 @@ return new class extends Migration
     public function up(): void
     {
         Schema::table('schedule_users', function (Blueprint $table) {
-            $table->timestamp('cancelled_at')->nullable()->after('description')->index();
+            $table->timestamp('cancelled_at')->nullable()->after('status')->index();
         });
     }
 

@@ -63,12 +63,7 @@ trait WritesSchedules
                 continue;
             }
 
-            $existing = $schedule->schedule_users()->where('user_id', $userId)->first();
-
-            $record = $schedule->schedule_users()->updateOrCreate(
-                ['user_id' => $userId],
-                ['description' => $row['description'] ?? $existing?->description]
-            );
+            $record = $schedule->schedule_users()->firstOrCreate(['user_id' => $userId]);
 
             $kept[$userId] = $record->id;
         }

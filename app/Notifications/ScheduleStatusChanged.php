@@ -13,9 +13,13 @@ class ScheduleStatusChanged extends AppNotification
     /** The decision being announced; the schedule may change again before a queued email goes out. */
     private readonly ScheduleStatus $decision;
 
+    /** What the person who decided wrote, also posted in the schedule's messages (ScheduleMessages::withDecision). */
+    private readonly ?string $message;
+
     public function __construct(private readonly Schedule $schedule)
     {
         $this->decision = $schedule->status;
+        $this->message = \App\Services\ScheduleMessages::announced();
     }
 
     protected function title(): string
@@ -32,8 +36,9 @@ class ScheduleStatusChanged extends AppNotification
     {
         $type = $this->schedule->schedule_type?->name ?? __('Schedule');
         $start = $this->schedule->start?->format(config('app.date_time_format'));
+        $body = trim($type . ' · ' . $start);
 
-        return trim($type . ' · ' . $start);
+        return filled($this->message) ? $body . "\n“" . $this->message . '”' : $body;
     }
 
     protected function status(): string

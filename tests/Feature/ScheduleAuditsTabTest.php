@@ -105,12 +105,16 @@ class ScheduleAuditsTabTest extends TestCase
         $schedule = $this->asSystem(fn() => $this->schedule($owner));
         $editors = ['view_any_schedule', 'view_schedule', 'update_schedule', 'update_any_schedule'];
 
+        // the audits tab opened (the messages tab comes first)
+        $tab = array_search(AuditsRelationManager::class, ScheduleResource::getRelations(), true);
+        $url = ScheduleResource::getUrl('edit', ['record' => $schedule, 'relation' => $tab]);
+
         $this->actingAs($this->userWith([...$editors, 'view_any_audit', 'view_audit']));
-        $this->get(ScheduleResource::getUrl('edit', ['record' => $schedule]))->assertOk()
+        $this->get($url)->assertOk()
             ->assertSeeLivewire(AuditsRelationManager::class);
 
         $this->actingAs($this->userWith($editors));
-        $this->get(ScheduleResource::getUrl('edit', ['record' => $schedule]))->assertOk()
+        $this->get($url)->assertOk()
             ->assertDontSeeLivewire(AuditsRelationManager::class);
     }
 

@@ -64,6 +64,10 @@ class CancelledParticipantsRelationManager extends RelationManager
                     ->placeholder('-'),
                 TextColumn::make('status')
                     ->label(__('Status'))
+                    // taken off when the schedule went back to pending: put back on once approved again
+                    ->description(fn(ScheduleUser $record) => $record->cancel_reason === ScheduleUser::CANCELLED_NOT_APPROVED
+                        ? __('Back on once the schedule is approved again')
+                        : null)
                     ->badge(),
                 TextColumn::make('cancelled_at')
                     ->label(__('Cancelled at'))

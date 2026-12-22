@@ -73,6 +73,8 @@ class ScheduleInfolist
                             ->placeholder('-'),
                         TextEntry::make('description')
                             ->label(__('Description'))
+                            // who last wrote it, and when (stored on the schedule, as in the app)
+                            ->belowContent(fn(Schedule $record) => self::descriptionByline($record))
                             ->placeholder('-'),
                         TextEntry::make('internal_note')
                             ->label(__('Internal Note'))
@@ -100,9 +102,8 @@ class ScheduleInfolist
                         RepeatableEntry::make('schedule_users')
                             ->label(__('Going with'))
                             ->table([
-                                TableColumn::make('Name'),
-                                TableColumn::make('Status'),
-                                TableColumn::make('Description'),
+                                TableColumn::make(__('Name')),
+                                TableColumn::make(__('Status')),
                             ])
                             ->schema([
                                 TextEntry::make('user.display_name')
@@ -111,12 +112,25 @@ class ScheduleInfolist
                                 TextEntry::make('status')
                                     ->label(__('Status'))
                                     ->badge(),
-                                TextEntry::make('description')
-                                    ->label(__('Description'))
-                                    ->placeholder('-'),
                             ])
                     ])->visible(fn(Schedule $record) => $record->schedule_users()->exists()),
             ]);
+    }
+
+    /** "Written by Ana · 12/01/2027 10:00", or null with no description or nobody known. */
+    private static function descriptionByline(Schedule $record): ?string
+    {
+        $author = $record->description_author;
+        if (! $author || blank($record->description)) {
+            return null;
+        }
+
+        return $record->description_updated_at
+            ? __('Written by :name · :date', [
+                'name' => $author->display_name,
+                'date' => $record->description_updated_at->translatedFormat(config('app.date_time_format')),
+            ])
+            : __('Written by :name', ['name' => $author->display_name]);
     }
 
     /** "Slot · 2 of 5 people" */

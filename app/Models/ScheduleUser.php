@@ -23,7 +23,6 @@ use Illuminate\Database\Eloquent\Attributes\ObservedBy;
  * @property int $schedule_id
  * @property int $user_id
  * @property string $status
- * @property string|null $description
  * @property string|null $cancel_reason
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -62,7 +61,6 @@ class ScheduleUser extends Model implements Auditable
 		'schedule_id',
 		'user_id',
 		'status',
-		'description'
 	];
 
 	public function schedule()
@@ -140,7 +138,6 @@ class ScheduleUser extends Model implements Auditable
 			'schedule_id' => 'required|exists:schedules,id',
 			'user_id' => 'required|exists:users,id',
 			'status' => ['required', Rule::enum(ScheduleStatus::class)],
-			'description' => 'nullable|string|max:255',
 		];
 	}
 

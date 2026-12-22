@@ -5,6 +5,7 @@ use App\Filament\Resources\Schedules\Api\Transformers\ScheduleTransformer;
 use App\Filament\Resources\Schedules\ScheduleResource;
 use App\Http\Handlers\ApprovedHandler;
 use App\Services\ScheduleAccess;
+use App\Services\ScheduleMessages;
 use App\Services\ScheduleParticipation;
 use Illuminate\Http\Request;
 use Rupadana\ApiService\Http\Handlers;
@@ -30,7 +31,8 @@ class LeaveHandler extends ApprovedHandler
      *
      * Cancels the signed-in user's participation (pending or approved), before the schedule starts.
      * They stay on it as cancelled (`cancelled_users`) and may join again before it starts. The
-     * owner, the other people on it and the approvers are told.
+     * owner, the other people on it and the approvers are told. An optional `message` (why) is
+     * posted in the schedule's messages and quoted in that notice.
      *
      * @param Request $request
      * @return \Illuminate\Http\JsonResponse
@@ -51,7 +53,12 @@ class LeaveHandler extends ApprovedHandler
             ], 422);
         }
 
-        ScheduleParticipation::leave($actor, $schedule);
+        $message = $request->validate([
+            'message' => ['nullable', 'string', 'max:' . config('schedule_messages.max_length', 2000)],
+        ])['message'] ?? null;
+
+        // the leave notice quotes it, so posting it tells nobody again
+        ScheduleMessages::withDecision($schedule, $actor, $message, true, fn() => ScheduleParticipation::leave($actor, $schedule));
 
         return static::sendSuccessResponse(
             new ScheduleTransformer($schedule->fresh(ScheduleTransformer::RELATIONS)),

@@ -18,8 +18,9 @@ use Illuminate\Validation\ValidationException;
  *   pending / approved / completed schedules and the person's own (no pending ones of the primary type for
  *   someone who cannot book: approvedOnly).
  * - A person changes or deletes their own schedules until they start; other people's need the
- *   *_any_schedule permissions. Once started only the description changes (and participants are
- *   marked as not shown), unless they have `update_past_schedule`.
+ *   *_any_schedule permissions. Once started nothing changes but the staff's internal note (and
+ *   participants marked as not shown), unless they have `update_past_schedule`: updates go in
+ *   the schedule's messages.
  * - `participate_schedule` / `cancel_participation_schedule`: join / leave other people's schedules.
  * - Approving / rejecting / setting any status is limited to the approval permissions, and the
  *   primary type has its own rule (PrimaryScheduleRule).
@@ -162,21 +163,28 @@ class ScheduleAccess
     }
 
     /**
-     * The description (and the staff's internal note): like canUpdate, and once it started also,
-     * while it is still pending or approved (not completed, cancelled, rejected or not shown).
-     * Participants who did not come are marked on their own (canMarkParticipantNotShown).
+     * Opens the edit form: like canUpdate, and once it started also, while it is still pending or
+     * approved (not completed, cancelled, rejected or not shown), with everything locked but the
+     * staff's internal note and participants marked as not shown (startedLimits). The description
+     * is fixed once it started: updates go in its messages.
      */
-    public static function canUpdateDescription(User $user, Schedule $schedule): bool
+    public static function canOpenEdit(User $user, Schedule $schedule): bool
     {
         return static::canUpdate($user, $schedule)
             || (static::isOwnerOrEditor($user, $schedule)
                 && in_array($schedule->status, [ScheduleStatus::Pending, ScheduleStatus::Approved], true));
     }
 
-    /** Started, so only the description may change (canUpdateDescription without canUpdate). */
-    public static function onlyDescription(User $user, Schedule $schedule): bool
+    /** Started: the edit form opens, but only the staff's note and not shown change (canOpenEdit without canUpdate). */
+    public static function startedLimits(User $user, Schedule $schedule): bool
     {
-        return ! static::canUpdate($user, $schedule) && static::canUpdateDescription($user, $schedule);
+        return ! static::canUpdate($user, $schedule) && static::canOpenEdit($user, $schedule);
+    }
+
+    /** Started, staff of its type: the internal note is the one thing they still change (without update_past_schedule). */
+    public static function canUpdateNoteOnly(User $user, Schedule $schedule): bool
+    {
+        return static::startedLimits($user, $schedule) && static::isStaff($user, $schedule);
     }
 
     private static function isOwnerOrEditor(User $user, Schedule $schedule): bool
@@ -184,13 +192,13 @@ class ScheduleAccess
         return $schedule->user_id === $user->id || ScheduleTypeScope::can($user, 'update_any_schedule', $schedule);
     }
 
-    /** What a started schedule keeps, for whoever lacks `update_past_schedule`. */
-    public const FIXED_ONCE_STARTED = ['start', 'end', 'all_day', 'schedule_type_id', 'schedule_type_slot_id', 'user_id'];
+    /** What a started schedule keeps, for whoever lacks `update_past_schedule` (updates go in its messages). */
+    public const FIXED_ONCE_STARTED = ['start', 'end', 'all_day', 'schedule_type_id', 'schedule_type_slot_id', 'user_id', 'description'];
 
     /**
-     * From Schedule::saving: once a schedule started, its times, type and owner only change with
-     * `update_past_schedule`, and its status only by approvers / admins (not shown, ...), on every
-     * path (API, admin form, calendar drag). Tasks without a user are not limited.
+     * From Schedule::saving: once a schedule started, its times, type, owner and description only
+     * change with `update_past_schedule`, and its status only by approvers / admins (not shown, ...),
+     * on every path (API, admin form, calendar drag). Tasks without a user are not limited.
      */
     public static function enforceStartLock(Schedule $schedule): void
     {
@@ -207,10 +215,11 @@ class ScheduleAccess
             return;
         }
 
-        $problem = __('This schedule has already started: only its description can be changed.');
+        $problem = __('This schedule has already started: it can no longer be changed. Post updates in its messages.');
 
         if ($schedule->isDirty(self::FIXED_ONCE_STARTED)) {
-            static::fail('start', __('This schedule cannot be changed'), $problem);
+            $field = $schedule->isDirty(array_diff(self::FIXED_ONCE_STARTED, ['description'])) ? 'start' : 'description';
+            static::fail($field, __('This schedule cannot be changed'), $problem);
         }
 
         if ($schedule->isDirty('status') && ! static::canApprove($user, $schedule)) {
@@ -507,7 +516,8 @@ class ScheduleAccess
             return;
         }
 
-        if ($schedule->isDirty('user_id') && ! static::maySetOwner($user, $schedule)) {
+        // the owner cancelling: their schedule goes on with a participant (ScheduleParticipation::handOver)
+        if ($schedule->isDirty('user_id') && ! ScheduleParticipation::handingOver() && ! static::maySetOwner($user, $schedule)) {
             static::fail('user_id', __('This action is unauthorized.'), __('Only you can be the owner of your schedules.'));
         }
     }

@@ -33,6 +33,8 @@ use Rupadana\ApiService\Contracts\HasAllowedSorts;
  * @property int|null $user_id
  * @property int|null $schedule_type_id
  * @property int|null $schedule_type_slot_id  the slot (shift) it was booked on, for types that use slots
+ * @property int|null $description_updated_by  who last wrote the description (kept here: audits get archived)
+ * @property Carbon|null $description_updated_at
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  * @property string|null $deleted_at
@@ -57,7 +59,12 @@ class Schedule extends Model implements Auditable, HasAllowedFields, HasAllowedF
 		'schedule_type_id' => 'int',
 		'schedule_type_slot_id' => 'int',
 		'status' => ScheduleStatus::class,
+		'description_updated_by' => 'int',
+		'description_updated_at' => 'datetime',
 	];
+
+	/** Follows the description by itself (recordDescriptionAuthor): the description's own audit says it. */
+	protected $auditExclude = ['description_updated_by', 'description_updated_at'];
 
 	protected $fillable = [
 		'start',
@@ -79,8 +86,10 @@ class Schedule extends Model implements Auditable, HasAllowedFields, HasAllowedF
 		static::saving(fn(Schedule $schedule) => \App\Services\ScheduleAccess::enforceStatusChange($schedule));
 		// Who owns it: booking for / handing over to someone else needs create_any / update_any_schedule
 		static::saving(fn(Schedule $schedule) => \App\Services\ScheduleAccess::enforceOwner($schedule));
-		// Started: times, type, owner and status are fixed without update_past_schedule (description only)
+		// Started: times, type, owner, description and status are fixed without update_past_schedule
 		static::saving(fn(Schedule $schedule) => \App\Services\ScheduleAccess::enforceStartLock($schedule));
+		// Who wrote the description, and when (shown with it)
+		static::saving(fn(Schedule $schedule) => $schedule->recordDescriptionAuthor());
 		// Someone else's schedule changes type only between types the person manages (ScheduleTypeScope)
 		static::saving(fn(Schedule $schedule) => \App\Services\ScheduleAccess::enforceTypeScope($schedule));
 		// The internal note is written by staff of the schedule's type only (ScheduleTypeScope)
@@ -129,6 +138,44 @@ class Schedule extends Model implements Auditable, HasAllowedFields, HasAllowedF
 	public function schedule_users()
 	{
 		return $this->hasMany(ScheduleUser::class); // Relates to the new pivot model
+	}
+
+	/** Who last wrote the description. */
+	public function description_author()
+	{
+		return $this->belongsTo(User::class, 'description_updated_by');
+	}
+
+	/**
+	 * A changed description: the signed-in person wrote it, now. Without one (tasks, seeders) a new
+	 * schedule's description is its owner's, and a change by a task keeps the author it had.
+	 * Emptied: no author.
+	 */
+	public function recordDescriptionAuthor(): void
+	{
+		if ($this->exists && ! $this->isDirty('description')) {
+			return;
+		}
+
+		if (blank($this->description)) {
+			$this->description_updated_by = null;
+			$this->description_updated_at = null;
+
+			return;
+		}
+
+		$author = auth()->user()?->getKey() ?? (! $this->exists ? $this->user_id : null);
+
+		if ($author) {
+			$this->description_updated_by = $author;
+			$this->description_updated_at = now();
+		}
+	}
+
+	/** Its message thread (updates, information...). Deleted ones: withTrashed(). */
+	public function messages()
+	{
+		return $this->hasMany(ScheduleMessage::class);
 	}
 
 	/** The people who cancelled their participation (or were taken off): shown as cancelled. */
@@ -185,7 +232,7 @@ class Schedule extends Model implements Auditable, HasAllowedFields, HasAllowedF
 	 *
 	 * @return array{internal_note?: string}
 	 */
-	private function noteWith(?string $message, string $decision): array
+	public function noteWith(?string $message, string $decision): array
 	{
 		$message = trim((string) $message);
 

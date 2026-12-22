@@ -6,6 +6,7 @@ use App\Models\Schedule;
 use App\Models\User;
 use App\Services\PrimaryScheduleRule;
 use App\Services\ScheduleAccess;
+use App\Services\ScheduleParticipation;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
@@ -21,6 +22,7 @@ class ScheduleTransformer extends JsonResource
         'schedule_type:id,name,color,all_day,range,uses_slots',
         'user:id,name,avatar_url,status',
         'slot',
+        'description_author:id,name,status',
     ];
 
     /**
@@ -48,6 +50,16 @@ class ScheduleTransformer extends JsonResource
             ? ['id' => $owner->id, 'name' => $owner->name, 'avatar_url' => $this->avatarUrl($owner), 'inactive' => $owner->isInactive()]
             : null;
 
+        // who last wrote the description, and when (stored on the schedule: audits get archived)
+        unset($data['description_author']);
+        $author = $this->resource->description_author;
+        $data['description_by'] = $author && filled($this->resource->description)
+            ? ['id' => $author->id, 'name' => $author->name, 'inactive' => $author->isInactive()]
+            : null;
+        $data['description_at'] = filled($this->resource->description)
+            ? $this->resource->description_updated_at?->toIso8601String()
+            : null;
+
         $approver = $user && ScheduleAccess::canApprove($user, $this->resource);
 
         // participants have the schedule's status: nobody decides on them one by one
@@ -59,7 +71,6 @@ class ScheduleTransformer extends JsonResource
                 'avatar_url' => $scheduleUser->user ? $this->avatarUrl($scheduleUser->user) : null,
                 'inactive' => (bool) $scheduleUser->user?->isInactive(),
                 'status' => $scheduleUser->status,
-                'description' => $scheduleUser->description,
                 // the owner (or update_status_schedule), once it started: this person did not come
                 'can_mark_not_shown' => $user
                     && ScheduleAccess::canMarkParticipantNotShown($user, $this->resource, $scheduleUser),
@@ -76,6 +87,8 @@ class ScheduleTransformer extends JsonResource
             'avatar_url' => $scheduleUser->user ? $this->avatarUrl($scheduleUser->user) : null,
             'inactive' => (bool) $scheduleUser->user?->isInactive(),
             'cancelled_at' => $scheduleUser->cancelled_at?->toIso8601String(),
+            // taken off when it went back to pending: back on once it is approved again
+            'back_when_approved' => $scheduleUser->cancel_reason === \App\Models\ScheduleUser::CANCELLED_NOT_APPROVED,
         ])->values();
 
         // booked on a slot (shift): its comment and how many people it has / takes
@@ -83,6 +96,11 @@ class ScheduleTransformer extends JsonResource
         $data['slot'] = \App\Services\ScheduleSlots::summary($this->resource);
 
         $data['can'] = $user ? $this->abilities($user) : [];
+
+        // who would take it over if its owner cancelled (ScheduleParticipation::handOver), for whoever
+        // may cancel it; null: cancelling cancels it for everyone
+        $successor = ($data['can']['cancel'] ?? false) ? ScheduleParticipation::successor($this->resource) : null;
+        $data['hand_over_to'] = $successor?->user ? ['user_id' => $successor->user_id, 'name' => $successor->user->name] : null;
 
         // everyone: waiting for someone who may go alone (an Experiente) to join (calendar ⚠️, notice)
         $data['needs_independent'] = PrimaryScheduleRule::needsSomeoneWhoMayGoAlone($this->resource);
@@ -115,8 +133,9 @@ class ScheduleTransformer extends JsonResource
 
         return [
             'update' => $update,
-            // started: only the description (and the staff's internal note) can still change
-            'update_description' => $user->can('update_schedule') && ScheduleAccess::canUpdateDescription($user, $schedule),
+            // started: only the staff's internal note can still change (the description is fixed:
+            // updates go in its messages)
+            'update_note' => $user->can('update_schedule') && ScheduleAccess::canUpdateNoteOnly($user, $schedule),
             // its creator, before it starts (deleting is only done in the admin panel)
             'cancel' => ScheduleAccess::canCancel($user, $schedule),
             'approve' => ScheduleAccess::canApprove($user, $schedule) && $status === ScheduleStatus::Pending,
@@ -125,6 +144,40 @@ class ScheduleTransformer extends JsonResource
             // join / leave someone else's schedule (participate_schedule / cancel_participation_schedule)
             'join' => ScheduleAccess::canJoin($user, $schedule),
             'leave' => ScheduleAccess::canLeave($user, $schedule),
+            // its owner puts their cancelled schedule back on (ScheduleReopen)
+            'reopen' => \App\Services\ScheduleReopen::can($user, $schedule),
+            // the app's status sheet (its badge): admins and the type's managers, to undo a decision
+            'statuses' => $this->statusChoices($user, $update),
         ];
+    }
+
+    /**
+     * The statuses the edit form offers (the current one first), by the rules UpdateHandler and
+     * ScheduleAccess::mayChangeStatus apply: `update_status_schedule` on the type changes it at
+     * any time; an approver (`approve_schedule`) only while they may edit the schedule. Empty:
+     * no choice is offered. Never completed (schedules:complete sets it), unless it already is.
+     *
+     * @return list<string>
+     */
+    private function statusChoices($user, bool $update): array
+    {
+        $schedule = $this->resource;
+        $current = $schedule->status;
+
+        if (! ScheduleAccess::canSetAnyStatus($user, $schedule)
+            && ! (ScheduleAccess::canApprove($user, $schedule) && $update)) {
+            // its owner, cancelled before it starts: back to pending (UpdateHandler reopens it)
+            return \App\Services\ScheduleReopen::can($user, $schedule)
+                ? [ScheduleStatus::Cancelled->value, ScheduleStatus::Pending->value]
+                : [];
+        }
+
+        return collect([$current, ...ScheduleAccess::assignableStatuses($user, $current, $schedule)])
+            ->filter(fn(?ScheduleStatus $status) => $status !== null
+                && ($status === $current || ScheduleAccess::mayChangeStatus($user, $schedule, $current, $status)))
+            ->unique(fn(ScheduleStatus $status) => $status->value)
+            ->map(fn(ScheduleStatus $status) => $status->value)
+            ->values()
+            ->all();
     }
 }

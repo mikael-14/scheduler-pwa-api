@@ -8,6 +8,7 @@ use App\Http\Handlers\ApprovedHandler;
 use App\Http\Handlers\Concerns\WritesSchedules;
 use App\Services\PrimaryScheduleRule;
 use App\Services\ScheduleAccess;
+use App\Services\ScheduleParticipation;
 use Illuminate\Http\Request;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\DB;
@@ -39,8 +40,9 @@ class UpdateHandler extends ApprovedHandler
      * Update Schedule
      *
      * Only the owner (or someone with `update_any_schedule`) can change a schedule, until it starts.
-     * After that only `description` (and staff's `internal_note`) may be sent, while it is pending or
-     * approved; it keeps its status. `update_past_schedule` lifts the start limit.
+     * After that only staff's `internal_note` may be sent, while it is pending or approved; it keeps
+     * its status, and its description is fixed (updates go in its messages).
+     * `update_past_schedule` lifts the start limit.
      * Types with slots: `schedule_type_slot_id` moves it to another slot of its type, with that
      * slot's times (not onto a full slot, nor one the owner is already on).
      * Changing the slot of an approved schedule sends it back to `pending` unless the caller can approve.
@@ -59,16 +61,64 @@ class UpdateHandler extends ApprovedHandler
         $actor = $request->user();
 
         // A request that only carries `status` is a status change, governed by update_status_schedule
-        $statusOnly = array_keys($request->all()) === ['status'];
-        $mayEditContent = $actor->can('update_schedule') && ScheduleAccess::canUpdate($actor, $schedule);
-        // started: the description (and the staff's internal note) and nothing else
-        $descriptionOnly = ! $mayEditContent && $actor->can('update_schedule')
-            && ScheduleAccess::canUpdateDescription($actor, $schedule)
-            && array_diff(array_keys($request->all()), ['description', 'internal_note']) === [];
+        // (`everyone` goes with a cancel: see below)
+        $statusOnly = array_keys(Arr::except($request->all(), ['everyone', 'message', 'post_message'])) === ['status'];
 
-        if (! ($statusOnly && ScheduleAccess::canSetAnyStatus($actor, $schedule)) && ! $mayEditContent && ! $descriptionOnly) {
-            return ScheduleAccess::onlyDescription($actor, $schedule) && $actor->can('update_schedule')
-                ? $this->forbidden(__('This schedule has already started: only its description can be changed.'))
+        // A status change may carry a message (why): posted in the schedule's messages by whoever
+        // changed it (unless post_message is false) and, by staff, added to its internal note
+        $cancelling = $statusOnly && $request->input('status') === ScheduleStatus::Cancelled->value;
+        $statusMessage = null;
+        if ($statusOnly) {
+            $statusMessage = $request->validate([
+                'message' => ['nullable', 'string', 'max:' . config('schedule_messages.max_length', 2000)],
+                'post_message' => ['sometimes', 'boolean'],
+            ])['message'] ?? null;
+        }
+        $postMessage = $request->boolean('post_message', true);
+        $cancelMessage = $cancelling ? $statusMessage : null;
+
+        // Cancelled while other people are on it: its owner only cancels their own place and the
+        // first participant to join takes it over (ScheduleParticipation::handOver). Someone else
+        // cancelling it (update_any_schedule) does that with `everyone: false`; by default, or when
+        // nobody can take it over, it is cancelled for everyone.
+        if ($cancelling && ScheduleAccess::canCancel($actor, $schedule)) {
+            $request->validate(['everyone' => 'sometimes|boolean']);
+
+            if (($schedule->user_id === $actor->id || ! $request->boolean('everyone', true))
+                && \App\Services\ScheduleMessages::announcing($cancelMessage, fn() => ScheduleParticipation::handOver($schedule))) {
+                // the schedule goes on: the notice that the old owner left quotes the message, so
+                // posting it tells nobody again
+                if (filled($cancelMessage)) {
+                    \App\Services\ScheduleMessages::post($schedule, $actor, $cancelMessage, notify: false);
+                }
+
+                return static::sendSuccessResponse(
+                    new ScheduleTransformer($schedule->fresh(ScheduleTransformer::RELATIONS)),
+                    'Handed over'
+                );
+            }
+        }
+        // its owner puts their cancelled schedule back to pending from the edit form: the same as
+        // reopening it (checked again as a new booking, the people cancelled with it are told)
+        if ($statusOnly && $request->input('status') === ScheduleStatus::Pending->value
+            && \App\Services\ScheduleReopen::can($actor, $schedule)) {
+            \App\Services\ScheduleReopen::reopen($actor, $schedule, $statusMessage);
+
+            return static::sendSuccessResponse(
+                new ScheduleTransformer($schedule->fresh(ScheduleTransformer::RELATIONS)),
+                'Reopened'
+            );
+        }
+
+        $mayEditContent = $actor->can('update_schedule') && ScheduleAccess::canUpdate($actor, $schedule);
+        // started: the staff's internal note and nothing else (updates go in its messages)
+        $noteOnly = ! $mayEditContent && $actor->can('update_schedule')
+            && ScheduleAccess::canUpdateNoteOnly($actor, $schedule)
+            && array_keys($request->all()) === ['internal_note'];
+
+        if (! ($statusOnly && ScheduleAccess::canSetAnyStatus($actor, $schedule)) && ! $mayEditContent && ! $noteOnly) {
+            return ScheduleAccess::startedLimits($actor, $schedule) && $actor->can('update_schedule')
+                ? $this->forbidden(__('This schedule has already started: it can no longer be changed. Post updates in its messages.'))
                 : $this->forbidden(__('You can only change your own schedules.'));
         }
 
@@ -80,8 +130,8 @@ class UpdateHandler extends ApprovedHandler
             $request->merge(['start' => $slot->start->toIso8601String(), 'end' => $slot->end->toIso8601String(), 'all_day' => false]);
         }
 
-        // a description-only change is validated as a partial one, also through PUT
-        $data = $request->validate($this->scheduleRules($this->partial || $descriptionOnly) + [
+        // a note-only change is validated as a partial one, also through PUT
+        $data = $request->validate($this->scheduleRules($this->partial || $noteOnly) + [
             'schedule_type_slot_id' => 'sometimes|nullable|integer|exists:schedule_type_slots,id',
         ]);
         // staff of the schedule's type (ScheduleTypeScope); moving it to another type is checked on save
@@ -95,7 +145,11 @@ class UpdateHandler extends ApprovedHandler
             $schedule,
         );
 
-        return DB::transaction(function () use ($data, $actor, $schedule, $staff, $mayHandOver, $slot) {
+        // a status change with a message: in the messages, and quoted by its notice (one notice);
+        // back to pending has no such notice for the people on it, so the message tells them
+        $messageNotifies = $statusOnly && $request->input('status') === ScheduleStatus::Pending->value;
+
+        return \App\Services\ScheduleMessages::withDecision($schedule, $actor, $statusMessage, $postMessage, fn() => DB::transaction(function () use ($data, $actor, $schedule, $staff, $mayHandOver, $slot, $statusOnly, $statusMessage) {
             // one change at a time per slot (as CreateHandler): two people moving onto its last place at
             // once; the room is checked on save (ScheduleRulesValidator), now with the slot locked
             $lockSlotId = $slot?->id ?? $schedule->schedule_type_slot_id;
@@ -121,6 +175,11 @@ class UpdateHandler extends ApprovedHandler
             if (array_key_exists('status', $data) && $data['status'] !== null) {
                 $schedule->status = ScheduleAccess::resolveStatus($actor, $data['status'], $originalStatus, $schedule);
             }
+            // staff changing the status with a reason: in its internal note, as a decision is
+            // ("[date] Ana · Approved: text")
+            if ($statusOnly && $schedule->isDirty('status') && $staff) {
+                $schedule->fill($schedule->noteWith($statusMessage, (string) $schedule->status->getLabel()));
+            }
             // an approved schedule moved by someone who may not approve it goes back to pending on
             // save (ScheduleAccess::resetApprovalWhenMoved), also from the admin panel
 
@@ -139,6 +198,6 @@ class UpdateHandler extends ApprovedHandler
                 new ScheduleTransformer($schedule->fresh('schedule_users')),
                 'Successfully Update Resource'
             );
-        });
+        }), $messageNotifies);
     }
 }

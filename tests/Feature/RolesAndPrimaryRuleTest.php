@@ -578,6 +578,9 @@ class RolesAndPrimaryRuleTest extends TestCase
         $this->assertSame(ScheduleStatus::Pending, $schedule->fresh()->status);
         $this->assertSame([ScheduleStatus::Pending], $statuses());
 
+        // an admin cancels it for everyone (the owner would only cancel their own place:
+        // OwnerCancelHandOverTest)
+        Sanctum::actingAs($admin);
         $this->patchJson(self::URL . "/{$schedule->id}", ['status' => 'cancelled'])->assertOk();
         $this->assertSame([ScheduleStatus::Cancelled], $statuses());
     }
@@ -696,6 +699,13 @@ class RolesAndPrimaryRuleTest extends TestCase
         Notification::assertNotSentTo($externo, \App\Notifications\ScheduleParticipantRemoved::class);
         Notification::assertSentTo($novo, \App\Notifications\ScheduleBackToPending::class);
 
+        // the app marks who comes back once it is approved again, not who left on their own
+        Sanctum::actingAs($novo);
+        $back = collect($this->getJson(self::URL . "/{$schedule->id}")->assertOk()->json('data.cancelled_users'))
+            ->pluck('back_when_approved', 'user_id');
+        $this->assertTrue($back[$externo->id]);
+        $this->assertFalse($back[$leftBefore->id]);
+
         // they no longer see it
         Sanctum::actingAs($externo);
         $this->assertNotSame(200, $this->getJson(self::URL . "/{$schedule->id}")->status());
@@ -807,11 +817,11 @@ class RolesAndPrimaryRuleTest extends TestCase
 
         Sanctum::actingAs($novo);
         $this->postJson(self::URL . "/{$past->id}/participation")->assertStatus(422);
-        // started: only the description of a pending or approved one still changes
+        // started: nothing changes any more, the description neither (updates go in its messages)
         $this->patchJson(self::URL . "/{$mine->id}", ['start' => now()->addDay()->format('Y-m-d') . ' 10:00'])->assertForbidden();
-        $this->patchJson(self::URL . "/{$mine->id}", ['description' => 'late edit'])->assertOk();
+        $this->patchJson(self::URL . "/{$mine->id}", ['description' => 'late edit'])->assertForbidden();
         $this->assertFalse($this->getJson(self::URL . "/{$mine->id}")->json('data.can.update'));
-        $this->assertTrue($this->getJson(self::URL . "/{$mine->id}")->json('data.can.update_description'));
+        $this->assertFalse($this->getJson(self::URL . "/{$mine->id}")->json('data.can.update_note'));
 
         Sanctum::actingAs($past->schedule_users()->first()->user);
         $this->deleteJson(self::URL . "/{$past->id}/participation")->assertStatus(422);

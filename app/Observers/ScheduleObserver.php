@@ -74,8 +74,9 @@ class ScheduleObserver
 
         $this->tellEveryone($schedule);
 
-        // handed over to another owner (update_any_schedule)
-        if ($schedule->wasChanged('user_id')) {
+        // handed over to another owner (update_any_schedule); the owner cancelling tells the new
+        // one themselves (ScheduleParticipation::handOver)
+        if ($schedule->wasChanged('user_id') && ! ScheduleParticipation::handingOver()) {
             $this->notifyOwnerBookedBySomeoneElse($schedule);
         }
 

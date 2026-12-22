@@ -177,7 +177,7 @@ class ScheduleAdminAccessTest extends TestCase
         $this->assertSame($member->id, $schedule->fresh()->user_id, 'handed over without update_any_schedule');
     }
 
-    public function test_once_started_the_panel_form_only_changes_the_description(): void
+    public function test_once_started_the_panel_form_locks_the_description_too(): void
     {
         $member = $this->userWith(self::MEMBER);
         $this->actingAs($member);
@@ -194,13 +194,13 @@ class ScheduleAdminAccessTest extends TestCase
             ->assertFormFieldDisabled("end_{$this->type()->id}_0")
             ->assertFormFieldDisabled('schedule_type_id')
             ->assertFormFieldDisabled('status')
-            ->assertFormFieldEnabled('description')
-            ->fillForm(['description' => 'Running late'])
+            // updates go in its messages
+            ->assertFormFieldDisabled('description')
             ->call('save')
             ->assertHasNoFormErrors();
 
         $schedule->refresh();
-        $this->assertSame('Running late', $schedule->description);
+        $this->assertNull($schedule->description);
         $this->assertSame($end, $schedule->end->format('Y-m-d H:i'));
         $this->assertSame(ScheduleStatus::Approved, $schedule->status);
     }

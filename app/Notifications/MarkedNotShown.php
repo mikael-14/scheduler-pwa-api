@@ -11,8 +11,12 @@ use App\Models\Schedule;
  */
 class MarkedNotShown extends AppNotification
 {
+    /** What the person who marked it wrote, also posted in the schedule's messages (ScheduleMessages::withDecision). */
+    private readonly ?string $message;
+
     public function __construct(private readonly Schedule $schedule)
     {
+        $this->message = \App\Services\ScheduleMessages::announced();
     }
 
     protected function title(): string
@@ -22,11 +26,13 @@ class MarkedNotShown extends AppNotification
 
     protected function body(): string
     {
-        return implode(' · ', array_filter([
+        $body = implode(' · ', array_filter([
             $this->schedule->schedule_type?->name,
             $this->schedule->start?->format(config('app.date_time_format')),
             $this->schedule->user ? __('by :name', ['name' => $this->schedule->user->name]) : null,
         ]));
+
+        return filled($this->message) ? $body . "\n“" . $this->message . '”' : $body;
     }
 
     protected function status(): string

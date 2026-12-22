@@ -31,10 +31,13 @@ class SchedulePolicy
         return $authUser->can('create_schedule');
     }
 
-    /** Opens the edit form: everything until it starts, then only the description (ScheduleForm locks the rest). */
+    /**
+     * Opens the edit form: everything until it starts, then only the staff's internal note and
+     * participants marked as not shown (ScheduleForm locks the rest, the description too).
+     */
     public function update(AuthUser $authUser, Schedule $schedule): bool
     {
-        return $authUser->can('update_schedule') && ScheduleAccess::canUpdateDescription($authUser, $schedule);
+        return $authUser->can('update_schedule') && ScheduleAccess::canOpenEdit($authUser, $schedule);
     }
 
     public function delete(AuthUser $authUser, Schedule $schedule): bool

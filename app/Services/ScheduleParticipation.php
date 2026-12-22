@@ -47,6 +47,147 @@ class ScheduleParticipation
         $schedule->schedule_users()->where('user_id', $user->id)->first()?->delete();
     }
 
+    /** Set while handOver() changes the owner: no "booked for you", and no update_any_schedule needed. */
+    private static bool $handingOver = false;
+
+    public static function handingOver(): bool
+    {
+        return self::$handingOver;
+    }
+
+    /**
+     * The participant who would take the schedule over if its owner cancelled: the first one to
+     * join (pending or approved) who may own it. Not someone who only goes on approved ones
+     * (ScheduleAccess::approvedOnly), nor an inactive account, nor, on a whole-day schedule, someone
+     * who may not have one (AllDayRule). Null: cancelling cancels it for everyone.
+     */
+    public static function successor(Schedule $schedule): ?ScheduleUser
+    {
+        // nobody on it (relation already loaded, e.g. by the transformer): nothing to look up
+        if ($schedule->relationLoaded('schedule_users') && $schedule->schedule_users->isEmpty()) {
+            return null;
+        }
+
+        // whole accounts (the approval and permission checks need more than a list loads)
+        return $schedule->schedule_users()->with('user')->get()
+            ->filter(fn(ScheduleUser $participant) => in_array($participant->status, [ScheduleStatus::Pending, ScheduleStatus::Approved], true))
+            ->sortBy([['created_at', 'asc'], ['id', 'asc']])
+            ->first(function (ScheduleUser $participant) use ($schedule) {
+                $user = $participant->user;
+
+                return $user
+                    && $user->status
+                    && $user->approved_at
+                    && ! ScheduleAccess::approvedOnly($user, $schedule)
+                    && (! $schedule->all_day || AllDayRule::mayBook($user));
+            });
+    }
+
+    /**
+     * The owner cancels a schedule other people are on: it goes on without them. The first
+     * participant to join (successor()) becomes its owner, and the old owner stays on it as a
+     * cancelled participant, as if they had left. The schedule keeps its status; the primary rule
+     * is checked again as when someone leaves (an approved one nobody may go alone on any more goes
+     * back to pending). The new owner is told, and the others hear the old owner left.
+     *
+     * @return User|null the new owner; null when nobody can take it over (cancel it for everyone)
+     */
+    public static function handOver(Schedule $schedule): ?User
+    {
+        return DB::transaction(function () use ($schedule) {
+            $successor = static::successor($schedule);
+
+            if (! $successor) {
+                return null;
+            }
+
+            $oldOwnerId = $schedule->user_id;
+            $newOwner = $successor->user;
+
+            $was = self::$handingOver;
+            self::$handingOver = true;
+            try {
+                // Schedule::updated removes the new owner's participation for good
+                $schedule->user_id = $newOwner->id;
+                $schedule->save();
+            } finally {
+                self::$handingOver = $was;
+            }
+
+            if ($oldOwnerId) {
+                // on it as a participant (quietly: they never joined), then cancelled like leaving,
+                // which tells the new owner, the others and the approvers they left
+                ScheduleUser::onlyTrashed()->where('schedule_id', $schedule->id)->where('user_id', $oldOwnerId)->forceDelete();
+                $former = new ScheduleUser([
+                    'schedule_id' => $schedule->id,
+                    'user_id' => $oldOwnerId,
+                    'status' => Schedule::statusForNewParticipant($schedule->id) ?? ScheduleStatus::Pending,
+                ]);
+                $former->saveQuietly();
+                $former->delete();
+            }
+
+            if ($newOwner->id !== auth()->id() && $newOwner->status && $newOwner->approved_at) {
+                try {
+                    $newOwner->notify(new \App\Notifications\ScheduleHandedOverToYou(
+                        $schedule->fresh(['schedule_type']),
+                        $oldOwnerId ? User::find($oldOwnerId) : null,
+                    ));
+                } catch (\Throwable $e) {
+                    report($e);
+                }
+            }
+
+            $schedule->unsetRelation('schedule_users');
+            $schedule->unsetRelation('user');
+
+            return $newOwner;
+        });
+    }
+
+    /**
+     * The admin panel's forms (Edit page, calendar modal): the signed-in owner set the status to
+     * cancelled. Their participants are stored already (Filament saves them first), so: the rest of
+     * the form is saved as usual, then the schedule is handed over (handOver), or cancelled for
+     * everyone when nobody can take it over. Anything else is saved by $update unchanged.
+     *
+     * @param callable(array): mixed $update saves the form's data on $schedule
+     * @return User|null the new owner, when it was handed over
+     */
+    public static function saveFromForm(Schedule $schedule, array $data, callable $update): ?User
+    {
+        if (! static::ownerCancels($schedule, $data)) {
+            $update($data);
+
+            return null;
+        }
+
+        unset($data['status']);
+        $update($data);
+        $schedule->refresh();
+
+        $newOwner = static::handOver($schedule);
+        if (! $newOwner) {
+            $schedule->update(['status' => ScheduleStatus::Cancelled]);
+        }
+
+        return $newOwner;
+    }
+
+    /** The signed-in owner cancels it (pending or approved, before it starts). */
+    private static function ownerCancels(Schedule $schedule, array $data): bool
+    {
+        $status = $data['status'] ?? null;
+        $status = $status instanceof ScheduleStatus ? $status : ScheduleStatus::tryFrom((string) $status);
+        $user = auth()->user();
+
+        return $schedule->exists
+            && $status === ScheduleStatus::Cancelled
+            && $user instanceof User
+            && $schedule->user_id === $user->id
+            && ScheduleAccess::canCancel($user, $schedule);
+    }
+
     /**
      * From ScheduleObserver: a primary schedule went back to pending. The people on it who only go
      * on approved ones (ScheduleAccess::approvedOnly, e.g. an Externo) are taken off, marked

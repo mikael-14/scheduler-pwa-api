@@ -19,8 +19,14 @@ class ScheduleApiService extends ApiService
             Handlers\RejectHandler::class,
             Handlers\JoinHandler::class,
             Handlers\LeaveHandler::class,
+            Handlers\ReopenHandler::class,
             Handlers\NotShownHandler::class,
             Handlers\ParticipantNotShownHandler::class,
+            // the message thread (anyone who can see the schedule)
+            Handlers\MessagesHandler::class,
+            Handlers\PostMessageHandler::class,
+            Handlers\UpdateMessageHandler::class,
+            Handlers\DeleteMessageHandler::class,
             // no delete: apps cancel (owner) or reject (approver); deleting is only done in the admin panel
             Handlers\PaginationHandler::class,
             // before DetailHandler, whose `/{id}` would otherwise swallow `/pending`

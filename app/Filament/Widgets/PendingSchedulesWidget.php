@@ -116,6 +116,7 @@ class PendingSchedulesWidget extends TableWidget
                     ->helperText(__('Added to the internal note of the schedule.'))
                     ->rows(3)
                     ->maxLength(1000),
+                ScheduleDecisions::messageFields()[1], // also post it in the schedule's messages
             ])
             ->modalSubmitActionLabel(__('Approve'))
             ->modalSubmitAction(fn(Action $action) => $action->color('success')->icon('heroicon-o-check'))
@@ -133,11 +134,15 @@ class PendingSchedulesWidget extends TableWidget
                     return;
                 }
 
+                $message = $data['message'] ?? null;
+                $post = (bool) ($data['post_message'] ?? true);
+                $user = Filament::auth()->user();
+
                 if (($arguments['decision'] ?? 'approve') === 'reject') {
-                    $record->reject($data['message'] ?? null);
+                    \App\Services\ScheduleMessages::withDecision($record, $user, $message, $post, fn() => $record->reject($message));
                     Notification::make()->title(__('Schedule rejected'))->success()->send();
                 } else {
-                    $record->approve($data['message'] ?? null);
+                    \App\Services\ScheduleMessages::withDecision($record, $user, $message, $post, fn() => $record->approve($message));
                     Notification::make()->title(__('Records approved successfully'))->success()->send();
                 }
             });

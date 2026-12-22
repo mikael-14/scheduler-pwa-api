@@ -83,14 +83,25 @@ class CalendarWidget extends FullCalendarWidget
                 ->authorize(fn(?Schedule $record) => $record && Gate::allows('update', $record))
                 // as the Edit page: the participants in the form count for the primary rule already
                 // as the Edit page: the slot it moves to (or stays on) locked while the room is checked
-                ->using(fn(Schedule $record, array $data, $action) => \App\Services\ScheduleSlots::withSlotLocked(
-                    $data['schedule_type_slot_id'] ?? $record->schedule_type_slot_id,
-                    fn() => \App\Services\PrimaryScheduleRule::withCompanions(
-                        static::participantIds($action->getRawData()),
-                        // on a type with slots the hours are not in the form: the picked slot's times
-                        fn() => $record->update(\App\Services\ScheduleSlots::withSlotTimes($data)),
-                    )
-                ))
+                // its owner cancelling with people on it: the rest is saved, then it is handed over
+                // to the first participant (ScheduleParticipation::saveFromForm)
+                ->using(function (Schedule $record, array $data, $action) {
+                    $newOwner = \App\Services\ScheduleParticipation::saveFromForm($record, $data, fn(array $data) => \App\Services\ScheduleSlots::withSlotLocked(
+                        $data['schedule_type_slot_id'] ?? $record->schedule_type_slot_id,
+                        fn() => \App\Services\PrimaryScheduleRule::withCompanions(
+                            static::participantIds($action->getRawData()),
+                            // on a type with slots the hours are not in the form: the picked slot's times
+                            fn() => $record->update(\App\Services\ScheduleSlots::withSlotTimes($data)),
+                        )
+                    ));
+
+                    if ($newOwner) {
+                        // who takes it over is handled by the system: not named
+                        $action->successNotificationTitle(__('Your participation was cancelled. The schedule goes on for the other participants.'));
+                    }
+
+                    return $record;
+                })
                 ->schema([
                     Grid::make(2)
                         ->schema(ScheduleForm::formSchema())
@@ -276,7 +287,7 @@ class CalendarWidget extends FullCalendarWidget
 
     /**
      * A click opens the edit popup for who may edit the schedule (SchedulePolicy::update: their own,
-     * or anyone's with update_any_schedule; once it started only its description, see ScheduleForm);
+     * or anyone's with update_any_schedule; once it started only the staff's note and not shown, see ScheduleForm);
      * anyone else who may see it gets its page.
      */
     public function onEventClick(array $info): void

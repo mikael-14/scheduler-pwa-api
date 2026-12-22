@@ -7,9 +7,11 @@ use App\Models\Schedule;
 use App\Models\User;
 use App\Services\PrimaryScheduleRule;
 use App\Services\ScheduleAccess;
+use App\Services\ScheduleMessages;
 use Filament\Actions\Action;
 use Filament\Actions\BulkAction;
 use Filament\Facades\Filament;
+use Filament\Forms\Components\Checkbox;
 use Filament\Forms\Components\Textarea;
 use Filament\Notifications\Notification;
 use Illuminate\Support\Collection;
@@ -41,8 +43,9 @@ class ScheduleDecisions
             ->color('success')
             ->iconButton()
             ->requiresConfirmation()
+            ->schema(static::messageFields())
             ->visible(fn(Schedule $record) => static::canDecide(Filament::auth()->user(), $record))
-            ->action(fn(Schedule $record) => static::notify(static::approve(collect([$record])), true));
+            ->action(fn(Schedule $record, array $data) => static::notify(static::approve(collect([$record]), $data['message'] ?? null, (bool) ($data['post_message'] ?? true)), true));
     }
 
     public static function rejectAction(): Action
@@ -53,8 +56,9 @@ class ScheduleDecisions
             ->color('danger')
             ->iconButton()
             ->requiresConfirmation()
+            ->schema(static::messageFields())
             ->visible(fn(Schedule $record) => static::canDecide(Filament::auth()->user(), $record))
-            ->action(fn(Schedule $record) => static::notify(static::reject(collect([$record])), false));
+            ->action(fn(Schedule $record, array $data) => static::notify(static::reject(collect([$record]), $data['message'] ?? null, (bool) ($data['post_message'] ?? true)), false));
     }
 
     public static function approveBulkAction(): BulkAction
@@ -65,8 +69,8 @@ class ScheduleDecisions
             ->color('success')
             ->requiresConfirmation()
             ->modalDescription(__('Only pending schedules of the types you manage are approved; the others are left as they are.'))
-            ->schema([static::messageField()])
-            ->action(fn(Collection $records, array $data) => static::notify(static::approve($records, $data['message'] ?? null), true))
+            ->schema(static::messageFields())
+            ->action(fn(Collection $records, array $data) => static::notify(static::approve($records, $data['message'] ?? null, (bool) ($data['post_message'] ?? true)), true))
             ->deselectRecordsAfterCompletion()
             ->visible(fn() => static::mayDecideSomewhere());
     }
@@ -79,8 +83,8 @@ class ScheduleDecisions
             ->color('danger')
             ->requiresConfirmation()
             ->modalDescription(__('Only pending schedules of the types you manage are rejected; the others are left as they are.'))
-            ->schema([static::messageField()])
-            ->action(fn(Collection $records, array $data) => static::notify(static::reject($records, $data['message'] ?? null), false))
+            ->schema(static::messageFields())
+            ->action(fn(Collection $records, array $data) => static::notify(static::reject($records, $data['message'] ?? null, (bool) ($data['post_message'] ?? true)), false))
             ->deselectRecordsAfterCompletion()
             ->visible(fn() => static::mayDecideSomewhere());
     }
@@ -89,7 +93,7 @@ class ScheduleDecisions
      * @param  Collection<int, Schedule>  $records
      * @return array{done: int, skipped: int, problems: list<string>}
      */
-    public static function approve(Collection $records, ?string $message = null): array
+    public static function approve(Collection $records, ?string $message = null, bool $postMessage = true): array
     {
         $user = Filament::auth()->user();
         $done = 0;
@@ -116,7 +120,7 @@ class ScheduleDecisions
                     continue;
                 }
 
-                $schedule->approve($message);
+                ScheduleMessages::withDecision($schedule, $user, $message, $postMessage, fn() => $schedule->approve($message));
                 $done++;
                 $progress = true;
             }
@@ -131,7 +135,7 @@ class ScheduleDecisions
      * @param  Collection<int, Schedule>  $records
      * @return array{done: int, skipped: int, problems: list<string>}
      */
-    public static function reject(Collection $records, ?string $message = null): array
+    public static function reject(Collection $records, ?string $message = null, bool $postMessage = true): array
     {
         $user = Filament::auth()->user();
         $done = 0;
@@ -139,7 +143,7 @@ class ScheduleDecisions
         foreach ($records as $schedule) {
             $schedule->refresh();
             if (static::canDecide($user, $schedule)) {
-                $schedule->reject($message);
+                ScheduleMessages::withDecision($schedule, $user, $message, $postMessage, fn() => $schedule->reject($message));
                 $done++;
             }
         }
@@ -154,13 +158,25 @@ class ScheduleDecisions
         return $user !== null && ScheduleAccess::canApprove($user);
     }
 
-    private static function messageField(): Textarea
+    /**
+     * The optional message of a decision: always added to the internal note, and (ticked by
+     * default) posted in the schedule's messages, so its people read it (ScheduleMessages::withDecision).
+     *
+     * @return array<int, \Filament\Schemas\Components\Component|\Filament\Forms\Components\Field>
+     */
+    public static function messageFields(): array
     {
-        return Textarea::make('message')
-            ->label(__('Message'))
-            ->helperText(__('Added to the internal note of each schedule.'))
-            ->rows(3)
-            ->maxLength(1000);
+        return [
+            Textarea::make('message')
+                ->label(__('Message'))
+                ->helperText(__('Added to the internal note of each schedule.'))
+                ->rows(3)
+                ->maxLength(1000),
+            Checkbox::make('post_message')
+                ->label(__('Also post in the schedule\'s messages'))
+                ->helperText(__('The people on the schedule read it, and it goes in the notice they get.'))
+                ->default(true),
+        ];
     }
 
     /** @param array{done: int, skipped: int, problems: list<string>} $result */

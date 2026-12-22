@@ -45,7 +45,7 @@ class ScheduleForm
                     ->allowHtml(true)
                     ->native(false)
                     ->preload(true)
-                    ->disabled(fn($record) => self::onlyDescription($record))
+                    ->disabled(fn($record) => self::startedLimits($record))
                     ->required(),
                 // the owner: you, unless you may book for / hand over to others (also enforced on save)
                 UserSelect::make('user_id')
@@ -57,8 +57,8 @@ class ScheduleForm
                         $record instanceof \App\Models\Schedule ? $record->getOriginal('user_id') : null,
                     ))
                     ->default(fn() => Filament::auth()->id())
-                    ->disabled(fn($record) => self::onlyDescription($record) || ! ScheduleAccess::maySetOwner(Filament::auth()->user(), $record instanceof \App\Models\Schedule ? $record : null))
-                    ->dehydrated(fn($record) => ! self::onlyDescription($record) && ScheduleAccess::maySetOwner(Filament::auth()->user(), $record instanceof \App\Models\Schedule ? $record : null))
+                    ->disabled(fn($record) => self::startedLimits($record) || ! ScheduleAccess::maySetOwner(Filament::auth()->user(), $record instanceof \App\Models\Schedule ? $record : null))
+                    ->dehydrated(fn($record) => ! self::startedLimits($record) && ScheduleAccess::maySetOwner(Filament::auth()->user(), $record instanceof \App\Models\Schedule ? $record : null))
                     ->live()
                     ->searchable()
                     ->preload(true),
@@ -69,7 +69,7 @@ class ScheduleForm
                 Select::make('schedule_type_slot_id')
                     ->label(__('Slot'))
                     ->visible(fn(Get $get) => self::usesSlots($get))
-                    ->disabled(fn($record) => self::onlyDescription($record))
+                    ->disabled(fn($record) => self::startedLimits($record))
                     ->live()
                     ->options(fn(Get $get, $record) => self::slotOptions($get('schedule_type_id'), $record))
                     // a full slot can't be picked (its own stays); the save checks it again (ScheduleRulesValidator)
@@ -97,7 +97,7 @@ class ScheduleForm
                     ->altFormat(fn(Get $get) => self::pickerFormat($get))
                     ->time24hr(true)
                     ->live()
-                    ->disabled(fn($record) => self::onlyDescription($record))
+                    ->disabled(fn($record) => self::startedLimits($record))
                     ->required(),
                 Flatpickr::make('end')
                     ->allowInput()
@@ -113,7 +113,7 @@ class ScheduleForm
                     ->format(fn(Get $get) => self::pickerFormat($get))
                     ->altFormat(fn(Get $get) => self::pickerFormat($get))
                     ->time24hr(true)
-                    ->disabled(fn($record) => self::onlyDescription($record))
+                    ->disabled(fn($record) => self::startedLimits($record))
                     ->required(),
                 Toggle::make('all_day')
                     ->label(__('No time'))
@@ -122,11 +122,12 @@ class ScheduleForm
                     // only on types that allow it, for people who may give no hours (AllDayRule)
                     ->visible(fn(Get $get, $record) => (self::rules($get)?->allowsAllDay() ?? false) && ! self::usesSlots($get)
                         && (\App\Services\AllDayRule::mayBook(Filament::auth()->user()) || $record?->all_day))
-                    ->disabled(fn($record) => self::onlyDescription($record))
+                    ->disabled(fn($record) => self::startedLimits($record))
                     ->default(false),
-                // once it started, the one thing its owner still changes
+                // the summary: fixed once it started (updates go in its messages)
                 Textarea::make('description')->autosize()
-                    ->helperText(fn($record) => self::onlyDescription($record) ? __('This schedule has already started: only its description can be changed.') : null),
+                    ->disabled(fn($record) => self::startedLimits($record))
+                    ->helperText(fn($record) => self::startedLimits($record) ? __('This schedule has already started: it can no longer be changed. Post updates in its messages.') : null),
                 // staff only; hidden fields are not saved, so others cannot change it either
                 Textarea::make('internal_note')
                     ->autosize()
@@ -156,8 +157,13 @@ class ScheduleForm
                             $value instanceof ScheduleStatus ? $value : ScheduleStatus::from($value),
                         );
                     }, merge: true)
+                    // its owner, with people on it: cancelling only cancels their own place
+                    // (ScheduleParticipation::saveFromForm)
+                    ->helperText(fn($record) => self::handOverTo($record)
+                        ? __('If you cancel it, only your place is cancelled and it goes on for the other participants.')
+                        : null)
                     // started: only approvers / admins change it (not shown, ...), as enforced on save
-                    ->disabled(fn($record) => self::onlyDescription($record) && ! ScheduleAccess::canApprove(Filament::auth()->user(), $record instanceof \App\Models\Schedule ? $record : null))
+                    ->disabled(fn($record) => self::startedLimits($record) && ! ScheduleAccess::canApprove(Filament::auth()->user(), $record instanceof \App\Models\Schedule ? $record : null))
                     ->columnSpanFull(),
                 Repeater::make('schedules')
                     ->label(__('Going with'))
@@ -167,8 +173,8 @@ class ScheduleForm
                     ->relationship('schedule_users') // Use the new hasMany relationship to the pivot model
                     ->reorderable(false)
                     // started: nobody added or removed, only marked as not shown
-                    ->addable(fn($record) => ! self::onlyDescription($record))
-                    ->deletable(fn($record) => ! self::onlyDescription($record))
+                    ->addable(fn($record) => ! self::startedLimits($record))
+                    ->deletable(fn($record) => ! self::startedLimits($record))
                     ->schema([
                         UserSelect::make('user_id')
                             ->label(__('Select User'))
@@ -183,7 +189,7 @@ class ScheduleForm
                                 return $value && $mainUserId && (string) $value === (string) $mainUserId;
                             }, merge: true)
                             ->searchable()
-                            ->disabled(fn($record) => $record instanceof ScheduleUser && $record->schedule && self::onlyDescription($record->schedule))
+                            ->disabled(fn($record) => $record instanceof ScheduleUser && $record->schedule && self::startedLimits($record->schedule))
                             ->required()
                             ->preload(true),
                         // Participants share the schedule's status: a new one gets it when saved, and
@@ -209,8 +215,6 @@ class ScheduleForm
                             ->suffixIcon(fn($state) => ($state instanceof ScheduleStatus ? $state : ScheduleStatus::tryFrom((string) $state))?->getIcon() ?? Heroicon::QuestionMarkCircle)
                             ->suffixIconColor(fn($state) => ($state instanceof ScheduleStatus ? $state : ScheduleStatus::tryFrom((string) $state))?->getColor() ?? 'gray')
                             ->required(),
-                        Textarea::make('description')->autosize()->rows(1)
-                            ->disabled(fn($record) => $record instanceof ScheduleUser && $record->schedule && self::onlyDescription($record->schedule)),
                     ])
                     ->mutateRelationshipDataBeforeCreateUsing(function (array $data, Get $get): ?array {
                         $mainUserId = $get('../../user_id');
@@ -239,16 +243,33 @@ class ScheduleForm
     }
 
     /**
-     * An existing schedule that has started, for someone without `update_past_schedule`: only its
-     * description (and the staff's internal note) can change, and participants be marked as not shown.
+     * The participant who takes it over if its signed-in owner cancels it (pending or approved),
+     * or null: cancelling it cancels it for everyone.
+     */
+    private static function handOverTo(mixed $record): ?string
+    {
+        if (! $record instanceof \App\Models\Schedule
+            || ! $record->exists
+            || $record->user_id !== Filament::auth()->id()
+            || ! in_array($record->status, [ScheduleStatus::Pending, ScheduleStatus::Approved], true)) {
+            return null;
+        }
+
+        return \App\Services\ScheduleParticipation::successor($record)?->user?->name;
+    }
+
+    /**
+     * An existing schedule that has started, for someone without `update_past_schedule`: only the
+     * staff's internal note can change, and participants be marked as not shown (the description
+     * is fixed: updates go in its messages).
      * Disabled fields are not saved; ScheduleAccess::enforceStartLock checks it again on save.
      */
-    private static function onlyDescription(mixed $record): bool
+    private static function startedLimits(mixed $record): bool
     {
         $user = Filament::auth()->user();
 
         return $record instanceof \App\Models\Schedule && $record->exists && $user instanceof User
-            && ScheduleAccess::onlyDescription($user, $record);
+            && ScheduleAccess::startedLimits($user, $record);
     }
 
     /** The rules of the type chosen in the form (looked up once per request). */

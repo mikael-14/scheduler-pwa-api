@@ -1,0 +1,121 @@
+<?php
+
+namespace App\Models;
+
+use App\Services\AuditTags;
+use App\Services\ScheduleAccess;
+use Carbon\Carbon;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\SoftDeletes;
+use OwenIt\Auditing\Contracts\Auditable;
+
+/**
+ * A message on a schedule: an update, some information... Anyone who can see the schedule reads
+ * and writes them (ScheduleAccess::canView), on any status.
+ *
+ * Like a chat: its author may edit or delete it for a short while after posting
+ * (config schedule_messages.edit_minutes); staff of the schedule's type may delete any, any time.
+ * Deleting is a soft delete: the thread shows "message deleted" in its place.
+ *
+ * @property int $id
+ * @property int $schedule_id
+ * @property int|null $user_id
+ * @property string $body
+ * @property Carbon|null $edited_at
+ * @property Carbon|null $created_at
+ * @property Carbon|null $updated_at
+ * @property Carbon|null $deleted_at
+ *
+ * @property Schedule $schedule
+ * @property User|null $user
+ */
+class ScheduleMessage extends Model implements Auditable
+{
+    use \OwenIt\Auditing\Auditable;
+    use SoftDeletes;
+
+    protected $table = 'schedule_messages';
+
+    protected $fillable = [
+        'schedule_id',
+        'user_id',
+        'body',
+    ];
+
+    protected $casts = [
+        'schedule_id' => 'int',
+        'user_id' => 'int',
+        'edited_at' => 'datetime',
+    ];
+
+    public function schedule()
+    {
+        return $this->belongsTo(Schedule::class)->withTrashed();
+    }
+
+    public function user()
+    {
+        return $this->belongsTo(User::class);
+    }
+
+    /** Minutes after posting during which the author may still edit or delete it. */
+    public static function editMinutes(): int
+    {
+        return max(0, (int) config('schedule_messages.edit_minutes', 15));
+    }
+
+    public static function maxLength(): int
+    {
+        return max(1, (int) config('schedule_messages.max_length', 2000));
+    }
+
+    /** When the author can no longer edit or delete it. */
+    public function editableUntil(): ?Carbon
+    {
+        return $this->created_at?->copy()->addMinutes(static::editMinutes());
+    }
+
+    public function isAuthor(User $user): bool
+    {
+        return $this->user_id !== null && (int) $this->user_id === (int) $user->id;
+    }
+
+    private function withinEditWindow(): bool
+    {
+        $until = $this->editableUntil();
+
+        return $until !== null && now()->lessThan($until);
+    }
+
+    /** Its author, while the edit window is open. */
+    public function canEdit(User $user): bool
+    {
+        return ! $this->trashed() && $this->isAuthor($user) && $this->withinEditWindow();
+    }
+
+    /** Its author while the edit window is open; staff of the schedule's type any time. */
+    public function canDelete(User $user): bool
+    {
+        if ($this->trashed()) {
+            return false;
+        }
+
+        if ($this->isAuthor($user) && $this->withinEditWindow()) {
+            return true;
+        }
+
+        $schedule = $this->schedule;
+
+        return $schedule !== null && ScheduleAccess::isStaff($user, $schedule);
+    }
+
+    /** The audit's tags: a message, of which schedule. See AuditTags. */
+    public function generateTags(): array
+    {
+        return AuditTags::make($this, [
+            'message',
+            $this->schedule_id ? 'schedule:' . $this->schedule_id : null,
+            $this->schedule?->schedule_type?->name,
+        ]);
+    }
+}

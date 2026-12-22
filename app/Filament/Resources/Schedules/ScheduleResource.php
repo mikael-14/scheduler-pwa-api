@@ -64,6 +64,8 @@ class ScheduleResource extends Resource
         return [
             // who cancelled their participation (shown when someone did)
             \App\Filament\Resources\Schedules\RelationManagers\CancelledParticipantsRelationManager::class,
+            // the message thread (updates, information...), see ScheduleMessage
+            \App\Filament\Resources\Schedules\RelationManagers\MessagesRelationManager::class,
             AuditsRelationManager::class,
         ];
     }

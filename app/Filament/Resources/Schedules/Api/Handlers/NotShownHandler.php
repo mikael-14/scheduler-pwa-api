@@ -35,8 +35,12 @@ class NotShownHandler extends ApprovedHandler
      */
     public function handler(Request $request)
     {
-        // Optional reason, appended to the schedule's internal note (staff only)
-        $data = $request->validate(['message' => ['nullable', 'string', 'max:1000']]);
+        // Optional reason, appended to the schedule's internal note (staff only) and, unless
+        // post_message is false, posted in its messages for the people on it
+        $data = $request->validate([
+            'message' => ['nullable', 'string', 'max:1000'],
+            'post_message' => ['sometimes', 'boolean'],
+        ]);
 
         $schedule = static::getModel()::with('schedule_users')->find($request->route('id'));
 
@@ -51,7 +55,9 @@ class NotShownHandler extends ApprovedHandler
             ], 422);
         }
 
-        $schedule->markNotShown($data['message'] ?? null);
+        $message = $data['message'] ?? null;
+        \App\Services\ScheduleMessages::withDecision($schedule, $request->user(), $message, $request->boolean('post_message', true),
+            fn() => $schedule->markNotShown($message));
 
         return static::sendSuccessResponse(
             new ScheduleTransformer($schedule->fresh(ScheduleTransformer::RELATIONS)),

@@ -3,10 +3,12 @@
 namespace App\Filament\Resources\Schedules\Pages;
 
 use App\Enums\ScheduleStatus;
+use App\Filament\Actions\ScheduleDecisions;
 use App\Filament\Resources\Schedules\ScheduleResource;
 use App\Models\Schedule;
 use App\Services\PrimaryScheduleRule;
 use App\Services\ScheduleAccess;
+use App\Services\ScheduleMessages;
 use App\Services\ScheduleParticipation;
 use Filament\Actions\Action;
 use Filament\Actions\EditAction;
@@ -41,8 +43,10 @@ class ViewSchedule extends ViewRecord
                 ->requiresConfirmation()
                 ->modalDescription(fn(Schedule $record) => PrimaryScheduleRule::scheduleProblem($record))
                 ->color('success')
-                ->action(function (Schedule $record) {
-                    $record->approve();
+                ->schema(ScheduleDecisions::messageFields())
+                ->action(function (Schedule $record, array $data) {
+                    $message = $data['message'] ?? null;
+                    ScheduleMessages::withDecision($record, Filament::auth()->user(), $message, (bool) ($data['post_message'] ?? true), fn() => $record->approve($message));
                     Notification::make()->title(__('Records approved successfully'))->success()->send();
                 })
                 ->visible($canDecide),
@@ -51,27 +55,98 @@ class ViewSchedule extends ViewRecord
                 ->icon('heroicon-o-x-circle')
                 ->requiresConfirmation()
                 ->color('danger')
-                ->action(function (Schedule $record) {
-                    $record->reject();
+                ->schema(ScheduleDecisions::messageFields())
+                ->action(function (Schedule $record, array $data) {
+                    $message = $data['message'] ?? null;
+                    ScheduleMessages::withDecision($record, Filament::auth()->user(), $message, (bool) ($data['post_message'] ?? true), fn() => $record->reject($message));
                     Notification::make()->title(__('Schedule rejected'))->success()->send();
                 })
                 ->visible($canDecide),
             // as the PWA: its creator (or update_any / update_status_schedule) cancels it before it
-            // starts, without having to open the edit form; Schedule::saving checks it again
+            // starts, without having to open the edit form; Schedule::saving checks it again.
+            // With people on it, it only takes its owner off, whoever presses it: the first
+            // participant to join takes it over (ScheduleParticipation::handOver), not named here.
+            // To cancel it for everyone, an admin changes its status to Cancelled in the edit form.
             Action::make('cancelSchedule')
                 ->label(__('Cancel schedule'))
                 ->icon('heroicon-o-minus-circle')
                 ->color('danger')
                 ->outlined()
                 ->requiresConfirmation()
-                ->modalDescription(__('The schedule and its participants are cancelled.'))
-                ->action(function (Schedule $record) {
-                    $record->update(['status' => ScheduleStatus::Cancelled]);
+                ->modalDescription(function (Schedule $record) {
+                    if (! ScheduleParticipation::successor($record)) {
+                        return __('The schedule and its participants are cancelled.');
+                    }
+
+                    return $record->user_id === Filament::auth()->id()
+                        ? __('The schedule goes on for the other participants and you are shown as cancelled. They are told.')
+                        : __('The schedule goes on for the other participants and :owner is shown as cancelled. They are told. To cancel it for everyone, change its status to Cancelled in Edit.', ['owner' => $record->user?->name]);
+                })
+                // as the PWA: its owner may say why (posted in its messages and quoted in the notice
+                // the people on it get); someone else cancelling it just confirms
+                ->schema(fn(Schedule $record) => $record->user_id === Filament::auth()->id() ? [
+                    \Filament\Forms\Components\Textarea::make('message')
+                        ->label(__('Message (optional)'))
+                        ->helperText(__('Posted in the schedule\'s messages, for the people on it.'))
+                        ->rows(3)
+                        ->maxLength(config('schedule_messages.max_length', 2000)),
+                ] : [])
+                ->action(function (Schedule $record, array $data) {
+                    $user = Filament::auth()->user();
+                    $owner = $record->user;
+                    $mine = $record->user_id === $user->id;
+                    $message = $mine ? ($data['message'] ?? null) : null;
+
+                    // the notice that the owner left quotes it, so posting it tells nobody again
+                    if (ScheduleMessages::announcing($message, fn() => ScheduleParticipation::handOver($record))) {
+                        if (filled($message)) {
+                            ScheduleMessages::post($record, $user, $message, notify: false);
+                        }
+                        $record->refresh()->load(['schedule_users', 'cancelled_schedule_users']);
+                        Notification::make()
+                            ->title($mine
+                                ? __('Your participation was cancelled. The schedule goes on for the other participants.')
+                                : __(':owner\'s participation was cancelled. The schedule goes on for the other participants.', ['owner' => $owner?->name]))
+                            ->success()->send();
+
+                        return;
+                    }
+
+                    // the cancel notice quotes it
+                    ScheduleMessages::withDecision($record, $user, $message, true,
+                        fn() => $record->update(['status' => ScheduleStatus::Cancelled]));
                     Notification::make()->title(__('Schedule cancelled'))->success()->send();
                 })
                 ->visible(fn(Schedule $record) => in_array($record->status, [ScheduleStatus::Pending, ScheduleStatus::Approved], true)
                     && ! ScheduleAccess::hasStarted($record)
                     && ScheduleAccess::mayChangeStatus(Filament::auth()->user(), $record, $record->status, ScheduleStatus::Cancelled)),
+            // as the PWA: its owner puts their cancelled schedule back on, pending again (ScheduleReopen)
+            Action::make('reopen')
+                ->label(__('Reopen'))
+                ->icon('heroicon-o-arrow-uturn-left')
+                ->color('gray')
+                ->requiresConfirmation()
+                ->modalHeading(__('Reopen this schedule?'))
+                ->modalDescription(__('It goes back to pending and waits for approval again. The people cancelled with it are not put back: they are told they can join again.'))
+                ->schema([
+                    \Filament\Forms\Components\Textarea::make('message')
+                        ->label(__('Message (optional)'))
+                        ->helperText(__('Posted in the schedule\'s messages, and sent to the people cancelled with it.'))
+                        ->rows(3)
+                        ->maxLength(config('schedule_messages.max_length', 2000)),
+                ])
+                ->action(function (Schedule $record, array $data) {
+                    try {
+                        \App\Services\ScheduleReopen::reopen(Filament::auth()->user(), $record, $data['message'] ?? null);
+                    } catch (\Illuminate\Validation\ValidationException $e) {
+                        Notification::make()->title(collect($e->errors())->flatten()->first())->danger()->send();
+
+                        return;
+                    }
+                    $record->refresh()->load(['schedule_users', 'cancelled_schedule_users']);
+                    Notification::make()->title(__('Schedule reopened: it waits for approval again'))->success()->send();
+                })
+                ->visible(fn(Schedule $record) => \App\Services\ScheduleReopen::can(Filament::auth()->user(), $record)),
             // update_status_schedule, once it started: its owner did not come (as POST /{id}/not-shown)
             Action::make('notShown')
                 ->label(__('Did not show'))
@@ -84,9 +159,11 @@ class ViewSchedule extends ViewRecord
                         ->helperText(__('Added to the internal note of the schedule.'))
                         ->rows(3)
                         ->maxLength(1000),
+                    ScheduleDecisions::messageFields()[1], // also post it in the schedule's messages
                 ])
                 ->action(function (Schedule $record, array $data) {
-                    $record->markNotShown($data['message'] ?? null);
+                    $message = $data['message'] ?? null;
+                    ScheduleMessages::withDecision($record, Filament::auth()->user(), $message, (bool) ($data['post_message'] ?? true), fn() => $record->markNotShown($message));
                     Notification::make()->title(__('Marked as not shown'))->success()->send();
                 })
                 ->visible(fn(Schedule $record) => ScheduleAccess::canMarkNotShown(Filament::auth()->user(), $record)),
@@ -145,8 +222,18 @@ class ViewSchedule extends ViewRecord
                 ->color('gray')
                 ->requiresConfirmation()
                 ->modalDescription(__('You are going to cancel your attendance. If you change your mind, you can join again until it starts.'))
-                ->action(function (Schedule $record) {
-                    ScheduleParticipation::leave(Filament::auth()->user(), $record);
+                // optional: posted in its messages and quoted in the notice the others get
+                ->schema([
+                    \Filament\Forms\Components\Textarea::make('message')
+                        ->label(__('Message (optional)'))
+                        ->helperText(__('Posted in the schedule\'s messages, for the people on it.'))
+                        ->rows(3)
+                        ->maxLength(config('schedule_messages.max_length', 2000)),
+                ])
+                ->action(function (Schedule $record, array $data) {
+                    $user = Filament::auth()->user();
+                    ScheduleMessages::withDecision($record, $user, $data['message'] ?? null, true,
+                        fn() => ScheduleParticipation::leave($user, $record));
                     $record->load(['schedule_users', 'cancelled_schedule_users']);
                     Notification::make()->title(__('Your attendance was cancelled'))
                         ->body(__('You can join again until it starts.'))

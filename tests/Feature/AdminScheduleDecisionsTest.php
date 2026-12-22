@@ -185,8 +185,12 @@ class AdminScheduleDecisionsTest extends TestCase
             ->assertActionHidden('notShown');
         Livewire::test(\App\Filament\Resources\Schedules\Pages\ViewSchedule::class, ['record' => $coming->id])
             ->assertActionVisible('cancelSchedule')
-            ->callAction('cancelSchedule');
+            ->callAction('cancelSchedule', ['message' => 'Car broke down'])
+            ->assertHasNoActionErrors();
         $this->assertSame(ScheduleStatus::Cancelled, $coming->fresh()->status);
+        // its owner said why: in its messages, by them
+        $this->assertSame('Car broke down', $coming->messages()->sole()->body);
+        $this->assertSame($owner->id, $coming->messages()->sole()->user_id);
 
         // update_status_schedule without any edit permission: marks it not shown once it started
         $desk = $this->person(['view_any_schedule', 'view_schedule', 'view_inactive_schedule', 'update_status_schedule', ScheduleTypeScope::MANAGE_ALL], 'Desk');
@@ -196,6 +200,84 @@ class AdminScheduleDecisionsTest extends TestCase
             ->callAction('notShown', ['message' => 'No call']);
         $this->assertSame(ScheduleStatus::NotShown, $started->fresh()->status);
         $this->assertStringEndsWith(': No call', $started->fresh()->internal_note);
+    }
+
+    public function test_the_schedule_page_shows_who_wrote_the_description_and_who_comes_back(): void
+    {
+        $type = $this->type('Walks');
+        $owner = $this->person(self::VOLUNTEER, 'Owner');
+        $waiting = $this->person(self::VOLUNTEER, 'Waiting');
+        $schedule = $this->schedule($type, $owner, ScheduleStatus::Pending, daysAhead: 2);
+        $this->actingAs($owner);
+        $schedule->update(['description' => 'Bring water']);
+        $this->assertSame($owner->id, $schedule->fresh()->description_updated_by);
+        // taken off when the schedule went back to pending (ScheduleParticipation::dropApprovedOnly)
+        $back = ScheduleUser::withoutEvents(function () use ($schedule, $waiting) {
+            $participant = ScheduleUser::create(['schedule_id' => $schedule->id, 'user_id' => $waiting->id, 'status' => ScheduleStatus::Approved]);
+            $participant->forceFill(['cancel_reason' => ScheduleUser::CANCELLED_NOT_APPROVED])->save();
+            $participant->delete();
+
+            return $participant;
+        });
+        $this->assertTrue(ScheduleUser::onlyTrashed()->whereKey($back->id)->exists());
+        $admin = $this->person(['view_any_schedule', 'view_schedule', 'view_inactive_schedule', 'update_any_schedule', 'update_schedule', ScheduleTypeScope::MANAGE_ALL], 'Admin');
+
+        $this->actingAs($admin);
+        Livewire::test(\App\Filament\Resources\Schedules\Pages\ViewSchedule::class, ['record' => $schedule->id])
+            ->assertSee('Bring water')
+            ->assertSee(__('Written by :name', ['name' => 'Owner']));
+        Filament::setCurrentPanel('admin');
+        $cancelled = Livewire::test(\App\Filament\Resources\Schedules\RelationManagers\CancelledParticipantsRelationManager::class, [
+            'ownerRecord' => $schedule->fresh(),
+            'pageClass' => \App\Filament\Resources\Schedules\Pages\ViewSchedule::class,
+        ])
+            ->assertCanSeeTableRecords([$back]);
+        $status = $cancelled->instance()->getTable()->getColumn('status')->record($back->fresh());
+        $this->assertSame(__('Back on once the schedule is approved again'), $status->getDescriptionBelow());
+    }
+
+    public function test_the_owner_cancelling_on_the_panel_with_a_message_hands_it_over_with_one_notice(): void
+    {
+        \Illuminate\Support\Facades\Notification::fake();
+        $type = $this->type('Walks');
+        $owner = $this->person(self::VOLUNTEER, 'Owner');
+        $next = $this->person(self::VOLUNTEER, 'Next');
+        $coming = $this->schedule($type, $owner, ScheduleStatus::Approved, daysAhead: 2);
+        ScheduleUser::withoutEvents(fn() => ScheduleUser::create([
+            'schedule_id' => $coming->id, 'user_id' => $next->id, 'status' => ScheduleStatus::Approved,
+        ]));
+
+        $this->actingAs($owner);
+        Livewire::test(\App\Filament\Resources\Schedules\Pages\ViewSchedule::class, ['record' => $coming->id])
+            ->callAction('cancelSchedule', ['message' => 'Away that week'])
+            ->assertHasNoActionErrors();
+
+        $this->assertSame($next->id, $coming->fresh()->user_id);
+        $this->assertSame('Away that week', $coming->messages()->sole()->body);
+        \Illuminate\Support\Facades\Notification::assertSentTo($next, \App\Notifications\ScheduleJoinedOrLeft::class,
+            fn($notification) => str_contains($notification->toDatabase($next)['body'], 'Away that week'));
+        \Illuminate\Support\Facades\Notification::assertNotSentTo($next, \App\Notifications\ScheduleMessagePosted::class);
+    }
+
+    public function test_the_owner_reopens_a_cancelled_schedule_on_the_panel(): void
+    {
+        $type = $this->type('Walks');
+        $owner = $this->person(self::VOLUNTEER, 'Owner');
+        $cancelled = $this->schedule($type, $owner, ScheduleStatus::Cancelled, daysAhead: 2);
+
+        $this->actingAs($owner);
+        Livewire::test(\App\Filament\Resources\Schedules\Pages\ViewSchedule::class, ['record' => $cancelled->id])
+            ->assertActionHidden('cancelSchedule')
+            ->assertActionVisible('reopen')
+            ->callAction('reopen', ['message' => 'Back on'])
+            ->assertHasNoActionErrors();
+
+        $this->assertSame(ScheduleStatus::Pending, $cancelled->fresh()->status);
+        $this->assertSame('Back on', $cancelled->messages()->sole()->body);
+
+        // someone else's: not theirs to reopen (nor even to open)
+        $other = $this->schedule($type, $owner, ScheduleStatus::Cancelled, daysAhead: 3);
+        $this->assertFalse(\App\Services\ScheduleReopen::can($this->person(self::VOLUNTEER, 'Other'), $other));
     }
 
     public function test_the_calendar_modal_counts_the_participants_added_for_the_primary_rule(): void
@@ -215,7 +297,7 @@ class AdminScheduleDecisionsTest extends TestCase
         Livewire::test(\App\Livewire\CalendarWidget::class)
             ->call('onEventClick', ['id' => $novo->id])
             ->set('mountedActions.0.data.status', ScheduleStatus::Approved->value)
-            ->set('mountedActions.0.data.schedules', ['new-1' => ['user_id' => (string) $eva->id, 'description' => null]])
+            ->set('mountedActions.0.data.schedules', ['new-1' => ['user_id' => (string) $eva->id]])
             ->callMountedAction()
             ->assertHasNoErrors();
 
