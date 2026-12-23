@@ -105,6 +105,29 @@ class ApprovalsOverviewTest extends TestCase
         $this->assertSame([$farAway->id], array_column($data['days'][14]['pending'], 'id'));
     }
 
+    public function test_pending_cards_tell_how_many_messages_they_have(): void
+    {
+        $this->travelTo(Carbon::parse('2026-12-09 09:00'));
+        $lea = $this->approver();
+        $walks = $this->type('Walks', $lea);
+        $talked = $this->on($walks, 1, ScheduleStatus::Pending);
+        $quiet = $this->on($walks, 1, ScheduleStatus::Pending);
+        foreach (['One', 'Two', 'Gone'] as $body) {
+            \App\Models\ScheduleMessage::create(['schedule_id' => $talked->id, 'user_id' => $talked->user_id, 'body' => $body]);
+        }
+        // a deleted one is not counted
+        \App\Models\ScheduleMessage::where('body', 'Gone')->first()->delete();
+
+        Sanctum::actingAs($lea);
+        $pending = collect($this->getJson(self::URL)->assertOk()->json('data.days.1.pending'))->keyBy('id');
+        $this->assertSame(2, $pending[$talked->id]['messages_count']);
+        $this->assertSame(0, $pending[$quiet->id]['messages_count']);
+
+        // the plain pending list too
+        $list = collect($this->getJson('/api/admin/schedules/pending')->assertOk()->json('data'))->keyBy('id');
+        $this->assertSame(2, $list[$talked->id]['messages_count']);
+    }
+
     public function test_the_type_filter_and_who_may_ask(): void
     {
         $this->travelTo(Carbon::parse('2026-12-09 09:00'));

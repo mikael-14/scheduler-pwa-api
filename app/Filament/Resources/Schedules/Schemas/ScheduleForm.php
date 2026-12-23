@@ -191,7 +191,9 @@ class ScheduleForm
                             ->searchable()
                             ->disabled(fn($record) => $record instanceof ScheduleUser && $record->schedule && self::startedLimits($record->schedule))
                             ->required()
-                            ->preload(true),
+                            ->preload(true)
+                            // with its status beside it (saved participants), half the row; alone, all of it
+                            ->columnSpan(fn($record) => $record instanceof ScheduleUser && $record->exists ? 1 : 'full'),
                         // Participants share the schedule's status: a new one gets it when saved, and
                         // for the others only "not shown" (once it started) can be chosen here
                         Select::make('status')
@@ -236,7 +238,8 @@ class ScheduleForm
                     })
                     ->defaultItems(0)
                     ->addActionLabel(__('Add Participant'))
-                    ->columns(3)
+                    // person and status share the row (each on its own row on a phone)
+                    ->columns(2)
                     ->columnSpanFull()
 
             ];

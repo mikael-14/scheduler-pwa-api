@@ -35,6 +35,8 @@ class PendingHandler extends ApprovedHandler
         $schedules = ScheduleTypeScope::scope(static::getModel()::query(), $request->user())
             ->where('status', ScheduleStatus::Pending)
             ->with(['user:id,name,avatar_url,status', 'schedule_type:id,name,color', 'schedule_users.user:id,name,avatar_url,status'])
+            // its messages (deleted ones not counted): the card shows the manager there is talk on it
+            ->withCount('messages')
             ->orderBy('start')
             ->limit(200)
             ->get();
