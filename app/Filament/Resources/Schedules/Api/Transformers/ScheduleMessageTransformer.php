@@ -39,6 +39,8 @@ class ScheduleMessageTransformer extends JsonResource
             // the decision it was posted with (approved, cancelled, left, reopened...); null: plain
             'kind' => $deleted ? null : $message->kind,
             'deleted' => $deleted,
+            // a decision without a message (`body` null, `kind` set): the app shows a one-line event
+            'event' => ! $deleted && $message->isEvent(),
             'edited' => ! $deleted && $message->edited_at !== null,
             'created_at' => $message->created_at?->toIso8601String(),
             'edited_at' => $deleted ? null : $message->edited_at?->toIso8601String(),

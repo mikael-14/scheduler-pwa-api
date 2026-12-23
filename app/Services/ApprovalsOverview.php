@@ -42,8 +42,9 @@ class ApprovalsOverview
         $pending = static::pendingQuery($user)
             ->when($chosen !== null, fn($query) => $query->whereIn('schedule_type_id', $chosen))
             ->with(['user:id,name,avatar_url,status', 'schedule_type:id,name,color', 'schedule_users.user:id,name,avatar_url,status'])
-            // its messages (deleted ones not counted): the card shows the manager there is talk on it
-            ->withCount('messages')
+            // its messages (deleted ones and decision events not counted): the card shows the
+            // manager there is talk on it
+            ->withCount(['messages' => fn($query) => $query->whereNotNull('body')])
             ->orderBy('start')
             ->limit(self::LIMIT)
             ->get();
@@ -133,7 +134,7 @@ class ApprovalsOverview
                 ->values(),
             // primary type: why it cannot be approved yet (null = it can)
             'approval_problem' => PrimaryScheduleRule::scheduleProblem($schedule),
-            // how many messages it has (not deleted); null when not counted
+            // how many messages it has (not deleted, not decision events); null when not counted
             'messages_count' => $schedule->messages_count,
             // the approver's own schedule: they may cancel it from the list (before it starts)
             'can_cancel' => $schedule->user_id === $user->id

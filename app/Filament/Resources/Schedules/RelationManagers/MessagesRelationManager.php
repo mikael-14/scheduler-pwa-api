@@ -91,6 +91,8 @@ class MessagesRelationManager extends RelationManager
                     ->label(__('Message'))
                     ->wrap()
                     ->formatStateUsing(fn(ScheduleMessage $record, $state) => $record->trashed() ? __('Message deleted') : $state)
+                    // a decision without a message: only its Decision column says something
+                    ->placeholder(__('No message'))
                     ->color(fn(ScheduleMessage $record) => $record->trashed() ? 'gray' : null)
                     ->description(fn(ScheduleMessage $record) => ! $record->trashed() && $record->edited_at ? __('Edited') : null),
                 TextColumn::make('created_at')

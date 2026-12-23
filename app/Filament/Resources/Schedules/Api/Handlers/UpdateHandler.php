@@ -84,12 +84,14 @@ class UpdateHandler extends ApprovedHandler
         if ($cancelling && ScheduleAccess::canCancel($actor, $schedule)) {
             $request->validate(['everyone' => 'sometimes|boolean']);
 
-            if (($schedule->user_id === $actor->id || ! $request->boolean('everyone', true))
+            $wasOwner = $schedule->user_id === $actor->id;
+            if (($wasOwner || ! $request->boolean('everyone', true))
                 && \App\Services\ScheduleMessages::announcing($cancelMessage, fn() => ScheduleParticipation::handOver($schedule))) {
                 // the schedule goes on: the notice that the old owner left quotes the message, so
-                // posting it tells nobody again
-                if (filled($cancelMessage)) {
-                    \App\Services\ScheduleMessages::post($schedule, $actor, $cancelMessage, notify: false, kind: \App\Models\ScheduleMessage::KIND_LEFT);
+                // posting it tells nobody again; without one, that they left shows as an event (only
+                // when it was them: staff handing over someone else's place did not leave)
+                if ($postMessage && ($wasOwner || filled($cancelMessage))) {
+                    \App\Services\ScheduleMessages::record($schedule, $actor, $cancelMessage, \App\Models\ScheduleMessage::KIND_LEFT);
                 }
 
                 return static::sendSuccessResponse(

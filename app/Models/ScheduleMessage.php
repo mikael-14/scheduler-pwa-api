@@ -20,7 +20,7 @@ use OwenIt\Auditing\Contracts\Auditable;
  * @property int $id
  * @property int $schedule_id
  * @property int|null $user_id
- * @property string $body
+ * @property string|null $body null: a decision without a message, shown as an event (isEvent)
  * @property string|null $kind the decision it was posted with: a ScheduleStatus value, KIND_LEFT or
  *                             KIND_REOPENED; null for a plain message
  * @property Carbon|null $edited_at
@@ -107,16 +107,22 @@ class ScheduleMessage extends Model implements Auditable
         return $until !== null && now()->lessThan($until);
     }
 
+    /** A decision posted without a message: shown as a one-line event, never edited or deleted. */
+    public function isEvent(): bool
+    {
+        return $this->body === null;
+    }
+
     /** Its author, while the edit window is open. */
     public function canEdit(User $user): bool
     {
-        return ! $this->trashed() && $this->isAuthor($user) && $this->withinEditWindow();
+        return ! $this->isEvent() && ! $this->trashed() && $this->isAuthor($user) && $this->withinEditWindow();
     }
 
     /** Its author while the edit window is open; staff of the schedule's type any time. */
     public function canDelete(User $user): bool
     {
-        if ($this->trashed()) {
+        if ($this->trashed() || $this->isEvent()) {
             return false;
         }
 

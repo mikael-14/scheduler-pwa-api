@@ -99,8 +99,10 @@ class ViewSchedule extends ViewRecord
 
                     // the notice that the owner left quotes it, so posting it tells nobody again
                     if (ScheduleMessages::announcing($message, fn() => ScheduleParticipation::handOver($record))) {
-                        if (filled($message)) {
-                            ScheduleMessages::post($record, $user, $message, notify: false, kind: \App\Models\ScheduleMessage::KIND_LEFT);
+                        // that they left, with their message or as an event; staff handing over
+                        // someone else's place did not leave
+                        if ($mine) {
+                            ScheduleMessages::record($record, $user, $message, \App\Models\ScheduleMessage::KIND_LEFT);
                         }
                         $record->refresh()->load(['schedule_users', 'cancelled_schedule_users']);
                         Notification::make()

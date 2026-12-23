@@ -252,6 +252,65 @@ class ScheduleMessagesTest extends TestCase
         $this->deleteJson(self::URL . "/{$schedule->id}/messages/{$id}")->assertOk()->assertJsonPath('data.deleted', true);
     }
 
+    public function test_a_decision_without_a_message_shows_as_an_event_only_when_published(): void
+    {
+        $owner = $this->volunteer('Rita');
+        $admin = $this->admin();
+        $published = $this->schedule($owner, ScheduleStatus::Pending);
+        $quiet = $this->schedule($owner, ScheduleStatus::Pending);
+        $talked = $this->schedule($owner, ScheduleStatus::Pending);
+
+        Sanctum::actingAs($admin);
+        // ticked, nothing written: the event alone, nobody told about a message
+        $this->postJson(self::URL . "/{$published->id}/approve", ['post_message' => true])->assertOk();
+        // not ticked: nothing in the thread
+        $this->postJson(self::URL . "/{$quiet->id}/approve", ['post_message' => false])->assertOk();
+
+        $event = $published->messages()->sole();
+        $this->assertNull($event->body);
+        $this->assertSame('approved', $event->kind);
+        $this->assertTrue($event->isEvent());
+        $this->assertSame(0, $quiet->messages()->count());
+        Notification::assertNotSentTo($owner, ScheduleMessagePosted::class);
+        // a real message, so the count below has something that is not an event
+        $this->postJson(self::URL . "/{$talked->id}/messages", ['body' => 'Tudo certo?'])->assertCreated();
+
+        $thread = $this->getJson(self::URL . "/{$published->id}/messages")->assertOk()->json('data');
+        $this->assertCount(1, $thread);
+        $this->assertTrue($thread[0]['event']);
+        $this->assertNull($thread[0]['body']);
+        $this->assertSame('approved', $thread[0]['kind']);
+        // never edited nor deleted, not even by staff
+        $this->assertFalse($thread[0]['can']['edit']);
+        $this->assertFalse($thread[0]['can']['delete']);
+        $this->patchJson(self::URL . "/{$published->id}/messages/{$event->id}", ['body' => 'Mudado'])->assertForbidden();
+        $this->deleteJson(self::URL . "/{$published->id}/messages/{$event->id}")->assertForbidden();
+
+        // a plain message is not an event
+        $plain = $this->getJson(self::URL . "/{$talked->id}/messages")->assertOk()->json('data.0');
+        $this->assertFalse($plain['event']);
+
+        // the pending list counts what people wrote, not events
+        $this->postJson(self::URL . "/{$talked->id}/reject", ['post_message' => true])->assertOk();
+        $this->assertSame(2, $talked->messages()->count());
+        $this->assertSame(1, $talked->messages()->whereNotNull('body')->count());
+    }
+
+    public function test_the_owner_leaving_their_schedule_without_a_message_shows_as_an_event(): void
+    {
+        $owner = $this->volunteer('Rita');
+        $schedule = $this->schedule($owner);
+        $this->participant($schedule, $this->volunteer('Rui'));
+
+        Sanctum::actingAs($owner);
+        $this->patchJson(self::URL . "/{$schedule->id}", ['status' => 'cancelled'])->assertOk();
+
+        $event = $schedule->messages()->sole();
+        $this->assertNull($event->body);
+        $this->assertSame(ScheduleMessage::KIND_LEFT, $event->kind);
+        $this->assertSame($owner->id, $event->user_id);
+    }
+
     public function test_a_message_of_another_schedule_is_not_found(): void
     {
         $owner = $this->volunteer('Olga Owner');

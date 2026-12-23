@@ -234,11 +234,13 @@ class ScheduleLifecycleTest extends TestCase
             \Illuminate\Support\Facades\Notification::assertNotSentTo($person, \App\Notifications\ScheduleMessagePosted::class);
         }
 
-        // without one: nothing posted
+        // without one: that they left shows as an event
         $schedule->schedule_users()->create(['user_id' => $quiet = $this->user([...self::MEMBER, 'participate_schedule', 'cancel_participation_schedule'])->id, 'status' => ScheduleStatus::Approved]);
         Sanctum::actingAs(\App\Models\User::find($quiet));
         $this->deleteJson(self::URL . "/{$schedule->id}/participation")->assertOk();
-        $this->assertSame(1, $schedule->messages()->count());
+        $event = $schedule->messages()->where('user_id', $quiet)->sole();
+        $this->assertNull($event->body);
+        $this->assertSame(\App\Models\ScheduleMessage::KIND_LEFT, $event->kind);
     }
 
     public function test_an_owner_handing_over_with_a_message_sends_one_notice(): void
@@ -274,8 +276,9 @@ class ScheduleLifecycleTest extends TestCase
             ->assertOk()
             ->assertJsonPath('data.status', 'pending')
             ->assertJsonPath('data.can.reopen', false);
-        $this->assertSame('I can make it after all', $schedule->messages()->sole()->body);
-        $this->assertSame(\App\Models\ScheduleMessage::KIND_REOPENED, $schedule->messages()->sole()->kind);
+        // the cancel without a message left its event; then the reopening with its message
+        $this->assertSame([['cancelled', null], [\App\Models\ScheduleMessage::KIND_REOPENED, 'I can make it after all']],
+            $schedule->messages()->orderBy('id')->get()->map(fn($m) => [$m->kind, $m->body])->all());
         \Illuminate\Support\Facades\Notification::assertSentTo($approver, \App\Notifications\SchedulePendingApproval::class);
     }
 

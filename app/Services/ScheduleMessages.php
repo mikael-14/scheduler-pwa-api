@@ -40,6 +40,32 @@ class ScheduleMessages
         return $message;
     }
 
+    /**
+     * A decision posted without a message: an event in the thread ("Mickael approved"), its `kind`
+     * and no text. Nobody is told: the decision's own notice does that.
+     */
+    public static function event(Schedule $schedule, User $author, string $kind): ScheduleMessage
+    {
+        return $schedule->messages()->create([
+            'user_id' => $author->id,
+            'body' => null,
+            'kind' => $kind,
+        ]);
+    }
+
+    /**
+     * What a decision leaves in the thread: its message, marked with it, or without one the event
+     * alone. Nothing when there is neither a message nor a decision to show.
+     */
+    public static function record(Schedule $schedule, User $author, ?string $text, ?string $kind, bool $notify = false): ?ScheduleMessage
+    {
+        if (filled($text)) {
+            return static::post($schedule, $author, (string) $text, $notify, $kind);
+        }
+
+        return $kind !== null ? static::event($schedule, $author, $kind) : null;
+    }
+
     /** The message of the decision being saved (withDecision), for its notice; null outside one. */
     private static ?string $announced = null;
 
@@ -50,7 +76,8 @@ class ScheduleMessages
 
     /**
      * Saves a decision (cancel, approve, reject, not shown, leaving) with what its author wrote: when
-     * $post, it also goes in the schedule's messages, by $author. The decision's notice
+     * $post, it also goes in the schedule's messages, by $author; with nothing written, the decision
+     * still shows there as an event (record). The decision's notice
      * (ScheduleStatusChanged, MarkedNotShown, ScheduleJoinedOrLeft) quotes it, so the message itself
      * tells nobody again, unless $notify (a decision with no such notice).
      *
@@ -64,7 +91,6 @@ class ScheduleMessages
     public static function withDecision(Schedule $schedule, User $author, ?string $text, bool $post, callable $save, bool $notify = false, ?string $kind = null): mixed
     {
         $text = filled($text) ? static::clean((string) $text) : null;
-        $post = $post && $text !== null;
         $before = $schedule->status;
 
         $result = static::announcing($post ? $text : null, $save);
@@ -73,7 +99,8 @@ class ScheduleMessages
             $after = Schedule::withTrashed()->whereKey($schedule->getKey())->value('status');
             $after = $after instanceof \App\Enums\ScheduleStatus ? $after : \App\Enums\ScheduleStatus::tryFrom((string) $after);
             $kind ??= $after && $after !== $before ? $after->value : null;
-            static::post($schedule, $author, $text, $notify, $kind);
+            // the event never notifies: the decision's own notice does
+            static::record($schedule, $author, $text, $kind, $text !== null && $notify);
         }
 
         return $result;
