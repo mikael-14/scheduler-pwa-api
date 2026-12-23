@@ -127,6 +127,15 @@ class ParticipantCancellationTest extends TestCase
         $this->assertSame(ScheduleStatus::Approved, $row->status);
         $this->assertSame($rowId, $data['schedule_users'][0]['id']);
         $this->assertSame([], $data['cancelled_users']);
+
+        // the thread shows it as events: joined, left, joined again (none counted as messages,
+        // none notified as a message)
+        $this->assertSame(
+            [[\App\Models\ScheduleMessage::KIND_JOINED, null], [\App\Models\ScheduleMessage::KIND_LEFT, null], [\App\Models\ScheduleMessage::KIND_JOINED, null]],
+            $schedule->messages()->orderBy('id')->get()->map(fn($m) => [$m->kind, $m->body])->all()
+        );
+        $this->assertSame([$maria->id], $schedule->messages()->distinct()->pluck('user_id')->all());
+        Notification::assertNotSentTo($owner, \App\Notifications\ScheduleMessagePosted::class);
     }
 
     public function test_cancelling_and_joining_again_only_before_it_starts(): void

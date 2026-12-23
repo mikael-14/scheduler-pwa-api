@@ -734,6 +734,7 @@
     "Cancelled schedule put back on, can join": "Agendamento cancelado reaberto, pode participar",
     "No message": "Sem mensagem",
     "Decision": "Decisão",
+    "Joined the schedule": "Entrou no agendamento",
     "Left the schedule": "Saiu do agendamento",
     "Reopened": "Reaberto"
 }

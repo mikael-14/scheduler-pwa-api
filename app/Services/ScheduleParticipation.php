@@ -7,6 +7,7 @@ use App\Models\Schedule;
 use App\Models\ScheduleTypeSlot;
 use App\Models\ScheduleUser;
 use App\Models\User;
+use App\Models\ScheduleMessage;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -20,6 +21,7 @@ use Illuminate\Validation\ValidationException;
  *   schedule as cancelled, and an approved schedule that relied on them goes back to pending.
  * - Joining again after cancelling restores that same row, with the schedule's status at that moment.
  * - The owner, the other people on it and the approvers are told (ScheduleUserObserver).
+ * - Joining shows in the schedule's messages as an event ("Rita · Entrou"), as leaving does.
  */
 class ScheduleParticipation
 {
@@ -34,11 +36,15 @@ class ScheduleParticipation
 
             if ($cancelled) {
                 $cancelled->restore();
-
-                return $cancelled;
+                $participant = $cancelled;
+            } else {
+                $participant = $schedule->schedule_users()->create(['user_id' => $user->id]);
             }
 
-            return $schedule->schedule_users()->create(['user_id' => $user->id]);
+            // in the thread too; the join notice already tells the others
+            ScheduleMessages::event($schedule, $user, ScheduleMessage::KIND_JOINED);
+
+            return $participant;
         });
     }
 
