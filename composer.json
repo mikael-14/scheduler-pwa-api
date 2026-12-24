@@ -86,6 +86,11 @@
         "optimize-autoloader": true,
         "preferred-install": "dist",
         "sort-packages": true,
+        "audit": {
+            "ignore": {
+                "PKSA-fzw3-cjhk-3239": "openspout XLSX/ODS reader DoS (2026-12-23). Filament 5 requires openspout ^4, and no 4.x is fixed. The app reads no spreadsheet uploads. Remove once Filament allows openspout >=5.16.1."
+            }
+        },
         "allow-plugins": {
             "pestphp/pest-plugin": true,
             "php-http/discovery": true

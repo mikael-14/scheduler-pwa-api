@@ -59,6 +59,25 @@ class ScheduleApiForAppsTest extends TestCase
         ]));
     }
 
+    public function test_list_carries_how_many_messages_each_schedule_has(): void
+    {
+        $type = $this->type();
+        $me = $this->user(self::MEMBER);
+        $talked = $this->schedule($me, $type);
+        $quiet = $this->schedule($me, $type);
+        foreach (['One', 'Two', 'Gone'] as $body) {
+            \App\Models\ScheduleMessage::create(['schedule_id' => $talked->id, 'user_id' => $me->id, 'body' => $body]);
+        }
+        // a deleted one is not counted
+        \App\Models\ScheduleMessage::where('body', 'Gone')->first()->delete();
+
+        Sanctum::actingAs($me);
+        $rows = collect($this->getJson(self::URL)->assertOk()->json('data'))->keyBy('id');
+
+        $this->assertSame(2, $rows[$talked->id]['messages_count']);
+        $this->assertSame(0, $rows[$quiet->id]['messages_count']);
+    }
+
     public function test_list_carries_names_colours_and_what_i_may_do(): void
     {
         $type = $this->type();

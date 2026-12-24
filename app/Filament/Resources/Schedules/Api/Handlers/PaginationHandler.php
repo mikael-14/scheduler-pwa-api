@@ -92,7 +92,10 @@ class PaginationHandler extends ApprovedHandler
         $perPage = min(max((int) request()->query('per_page', 25), 1), self::MAX_PER_PAGE);
 
         $query = ScheduleAccess::scopeVisible(static::getEloquentQuery(), request()->user())
-            ->with(ScheduleTransformer::RELATIONS);
+            ->with(ScheduleTransformer::RELATIONS)
+            // its messages (deleted ones and decision events not counted): the calendar shows
+            // there is talk on it, as the approvals screen does
+            ->withCount(['messages' => fn($query) => $query->whereNotNull('body')]);
 
         $query = QueryBuilder::for($query)
             ->allowedFields($this->getAllowedFields() ?? [])
