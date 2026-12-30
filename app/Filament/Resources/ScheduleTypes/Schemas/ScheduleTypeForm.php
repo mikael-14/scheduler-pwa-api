@@ -56,6 +56,11 @@ class ScheduleTypeForm
                                     ->label(__('Active'))
                                     ->helperText(__('Enable or disable this schedule type.')),
                                 // "primary" is not edited here: it is set in the database (only one type has it)
+                                Toggle::make('shared_day_messages')
+                                    ->inline(false)
+                                    ->default(false)
+                                    ->label(__('Shared day board'))
+                                    ->helperText(__('Its schedules on the same day share their messages and notices (e.g. the shelter).')),
                             ]),
                         Flatpickr::make('start')
                             ->allowInput()

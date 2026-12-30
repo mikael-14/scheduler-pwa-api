@@ -28,6 +28,8 @@ class CreateScheduleTypeRequest extends FormRequest
             // no 'primary': it is set in the database only (as in the admin panel)
             'range' => 'required|boolean',
             'all_day' => 'required|boolean',
+            // left out: as it is (new types: off)
+            'shared_day_messages' => 'sometimes|boolean',
             'start' => 'nullable|date',
             'end' => 'nullable|date|after_or_equal:start',
             'description' => 'nullable|string|max:255',

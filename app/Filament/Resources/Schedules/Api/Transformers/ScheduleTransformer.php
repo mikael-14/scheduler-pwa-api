@@ -19,7 +19,7 @@ class ScheduleTransformer extends JsonResource
         // status: `inactive` (deactivated or rejected accounts are marked in the app)
         'schedule_users.user:id,name,avatar_url,status',
         'cancelled_schedule_users.user:id,name,avatar_url,status',
-        'schedule_type:id,name,color,all_day,range,uses_slots',
+        'schedule_type:id,name,color,all_day,range,uses_slots,shared_day_messages,status',
         'user:id,name,avatar_url,status',
         'slot',
         'description_author:id,name,status',
@@ -44,7 +44,9 @@ class ScheduleTransformer extends JsonResource
 
         // Names and colours, so an app can show the schedule without looking anything else up
         $type = $this->resource->schedule_type;
-        $data['schedule_type'] = $type ? $type->only(['id', 'name', 'color', 'all_day', 'range', 'uses_slots']) : null;
+        $data['schedule_type'] = $type ? $type->only(['id', 'name', 'color', 'all_day', 'range', 'uses_slots', 'shared_day_messages']) : null;
+        // its type shares a day board (DayBoard): {type_id, date}, where the app finds it
+        $data['day_board'] = \App\Services\DayBoard::forSchedule($this->resource);
         $owner = $this->resource->user;
         $data['user'] = $owner
             ? ['id' => $owner->id, 'name' => $owner->name, 'avatar_url' => $this->avatarUrl($owner), 'inactive' => $owner->isInactive()]

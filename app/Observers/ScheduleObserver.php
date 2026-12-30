@@ -40,6 +40,12 @@ class ScheduleObserver
 
         // "all notifications": everyone else who wants to know
         ScheduleActivityFeed::instance()->booked($schedule);
+
+        // booked already approved: the notices for its day (people added later get theirs on joining)
+        if ($schedule->status === ScheduleStatus::Approved) {
+            $schedule->loadMissing('user');
+            \App\Services\DayBoard::deliverForSchedule($schedule, [$schedule->user]);
+        }
     }
 
     /** Set during quietly(): changes are saved (and audited) without telling anyone. */
@@ -73,6 +79,8 @@ class ScheduleObserver
         ScheduleParticipation::approvedAgain($schedule);
 
         $this->tellEveryone($schedule);
+
+        $this->deliverDayNotices($schedule);
 
         // handed over to another owner (update_any_schedule); the owner cancelling tells the new
         // one themselves (ScheduleParticipation::handOver)
@@ -122,6 +130,25 @@ class ScheduleObserver
                     report($e);
                 }
             });
+    }
+
+    /**
+     * Approved now, or moved to another day or type while approved: its owner and people get the
+     * notices left for that day (DayBoard), each one once.
+     */
+    private function deliverDayNotices(Schedule $schedule): void
+    {
+        if ($schedule->status !== ScheduleStatus::Approved
+            || ! $schedule->wasChanged(['status', 'start', 'schedule_type_id', 'user_id'])) {
+            return;
+        }
+
+        $schedule->load(['user', 'schedule_users.user', 'schedule_type']);
+
+        \App\Services\DayBoard::deliverForSchedule(
+            $schedule,
+            collect([$schedule->user])->merge($schedule->schedule_users->pluck('user'))
+        );
     }
 
     /**

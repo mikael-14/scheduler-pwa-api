@@ -27,6 +27,7 @@ use OwenIt\Auditing\Contracts\Auditable;
  * @property Carbon|null $min_time
  * @property Carbon|null $max_time
  * @property bool $primary
+ * @property bool $shared_day_messages  its schedules on one day share a day board (DayBoard)
  * @property int|null $created_by  who created it: always one of its managers (ScheduleTypeManagers)
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
@@ -75,6 +76,7 @@ class ScheduleType extends Model implements Auditable
 		'min_time' => 'datetime',
 		'max_time' => 'datetime',
 		'primary' => 'bool',
+		'shared_day_messages' => 'bool',
 		'created_by' => 'int',
 	];
 
@@ -90,7 +92,8 @@ class ScheduleType extends Model implements Auditable
 		'description',
 		'min_time',
 		'max_time',
-		'primary'
+		'primary',
+		'shared_day_messages'
 	];
 
 	public function schedules()
@@ -108,6 +111,18 @@ class ScheduleType extends Model implements Auditable
 	public function creator()
 	{
 		return $this->belongsTo(User::class, 'created_by');
+	}
+
+	/** Its day boards' chat (DayBoard). */
+	public function day_messages()
+	{
+		return $this->hasMany(DayMessage::class);
+	}
+
+	/** Its notices for the people going on given days (DayBoard). */
+	public function day_notices()
+	{
+		return $this->hasMany(DayNotice::class);
 	}
 
 	/** Its fixed times, when it uses slots (shifts). */

@@ -39,6 +39,8 @@ class ScheduleTypeTransformer extends JsonResource
             'status' => (bool) $type->status,
             // set in the database only: shown, never edited from the API
             'primary' => (bool) $type->primary,
+            // its schedules on one day share a day board (DayBoard)
+            'shared_day_messages' => (bool) $type->shared_day_messages,
             'range' => (bool) $type->range,
             'all_day' => (bool) $type->all_day,
             // date window (ISO, the PWA shows it in the server's timezone)

@@ -28,6 +28,8 @@ class ScheduleMessageTransformer extends JsonResource
 
         return [
             'id' => $message->id,
+            // this schedule's own thread; "day": a day board's (DayMessageTransformer)
+            'scope' => 'schedule',
             'schedule_id' => $message->schedule_id,
             'user' => $author ? [
                 'id' => $author->id,

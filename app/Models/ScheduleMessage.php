@@ -70,6 +70,12 @@ class ScheduleMessage extends Model implements Auditable
         return $this->belongsTo(User::class);
     }
 
+    /** Who it mentions (Mentions). */
+    public function mentions()
+    {
+        return $this->morphMany(MessageMention::class, 'message');
+    }
+
     /** Minutes after posting during which the author may still edit or delete it. */
     public static function editMinutes(): int
     {

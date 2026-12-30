@@ -26,6 +26,11 @@ class ScheduleUserObserver
         $this->tell($participant, fn($schedule) => new ScheduleParticipantAdded($schedule));
         $this->tellAround($participant, joined: true);
         $this->tellEveryone($participant, joined: true);
+
+        // on an approved schedule: the notices left for its day (DayBoard), once
+        if ($participant->status === ScheduleStatus::Approved && ($schedule = $participant->schedule()->with('schedule_type')->first())) {
+            \App\Services\DayBoard::deliverForSchedule($schedule, [$participant->user]);
+        }
     }
 
     /**

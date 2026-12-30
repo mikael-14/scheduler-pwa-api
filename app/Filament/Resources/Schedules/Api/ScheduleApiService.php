@@ -27,6 +27,18 @@ class ScheduleApiService extends ApiService
             Handlers\PostMessageHandler::class,
             Handlers\UpdateMessageHandler::class,
             Handlers\DeleteMessageHandler::class,
+            // the day board of types that share one (DayBoard): its messages and notices
+            Handlers\DayBoardHandler::class,
+            Handlers\PostDayMessageHandler::class,
+            Handlers\UpdateDayMessageHandler::class,
+            Handlers\DeleteDayMessageHandler::class,
+            Handlers\PostDayNoticeHandler::class,
+            Handlers\UpdateDayNoticeHandler::class,
+            Handlers\DeleteDayNoticeHandler::class,
+            Handlers\SeenDayNoticeHandler::class,
+            // the @ picker and the agenda's boards; before DetailHandler, whose `/{id}` would otherwise swallow them
+            Handlers\MentionableHandler::class,
+            Handlers\BoardDaysHandler::class,
             // no delete: apps cancel (owner) or reject (approver); deleting is only done in the admin panel
             Handlers\PaginationHandler::class,
             // before DetailHandler, whose `/{id}` would otherwise swallow `/pending`

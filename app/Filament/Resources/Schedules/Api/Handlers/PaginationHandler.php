@@ -5,6 +5,7 @@ namespace App\Filament\Resources\Schedules\Api\Handlers;
 use App\Filament\Resources\Schedules\Api\Transformers\ScheduleTransformer;
 use App\Filament\Resources\Schedules\ScheduleResource;
 use App\Http\Handlers\ApprovedHandler;
+use App\Services\DayBoard;
 use App\Services\ScheduleAccess;
 use Dedoc\Scramble\Attributes\QueryParameter;
 use Illuminate\Http\Request;
@@ -104,6 +105,9 @@ class PaginationHandler extends ApprovedHandler
             ->allowedIncludes($this->getAllowedIncludes() ?? [])
             ->paginate($perPage)
             ->appends(request()->query());
+
+        // and, on a shared day board, how many messages and notices that day has
+        DayBoard::withCounts($query->getCollection());
 
         return ScheduleTransformer::collection($query);
     }

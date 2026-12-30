@@ -21,20 +21,27 @@ class ScheduleMessages
     }
 
     /**
-     * Post a message and tell the owner and the people on the schedule (not its author). Without
+     * Post a message and tell the owner, the people on the schedule and those who wrote in its
+     * thread before (followers; never its author). Without
      * $notify nobody is told: another notice carries it (a decision, see withDecision).
      */
     public static function post(Schedule $schedule, User $author, string $body, bool $notify = true, ?string $kind = null): ScheduleMessage
     {
+        [$body, $mentioned] = Mentions::resolve(static::clean($body), static::mayBeMentioned($schedule));
+
         $message = $schedule->messages()->create([
             'user_id' => $author->id,
-            'body' => static::clean($body),
+            'body' => $body,
             // the decision it came with (withDecision), shown with it in the thread
             'kind' => $kind,
         ]);
 
+        $mentioned = array_values(array_diff(Mentions::sync($message, $mentioned), [$author->id]));
+
         if ($notify) {
-            static::tellAround($schedule, $message, $author);
+            // whoever it mentions gets "mentioned you" instead of "wrote on a schedule"
+            static::tellMentioned($schedule, $author, $message->body, $mentioned);
+            static::tellAround($schedule, $message, $author, except: $mentioned);
         }
 
         return $message;
@@ -125,10 +132,14 @@ class ScheduleMessages
         }
     }
 
-    /** Change the text; marked as edited when it really changed. Nobody is told again. */
+    /**
+     * Change the text; marked as edited when it really changed. Nobody is told again, but the
+     * people it now mentions anew.
+     */
     public static function edit(ScheduleMessage $message, string $body): ScheduleMessage
     {
-        $body = static::clean($body);
+        $schedule = $message->schedule;
+        [$body, $mentioned] = Mentions::resolve(static::clean($body), static::mayBeMentioned($schedule));
 
         if ($body !== $message->body) {
             $message->body = $body;
@@ -136,7 +147,35 @@ class ScheduleMessages
             $message->save();
         }
 
+        $added = array_values(array_diff(Mentions::sync($message, $mentioned), [(int) $message->user_id]));
+        if ($message->user) {
+            static::tellMentioned($schedule, $message->user, $body, $added);
+        }
+
         return $message;
+    }
+
+    /** Who may be mentioned on a schedule: whoever may see it. */
+    public static function mayBeMentioned(Schedule $schedule): \Closure
+    {
+        return fn(User $person) => ScheduleAccess::canView($person, $schedule);
+    }
+
+    /** "Passeios on 24/12/2026 10:00" */
+    public static function where(Schedule $schedule): string
+    {
+        $schedule->loadMissing('schedule_type');
+
+        return __(':type on :date', [
+            'type' => $schedule->schedule_type?->name ?? __('Schedule'),
+            'date' => $schedule->start?->format(config('app.date_time_format')),
+        ]);
+    }
+
+    /** @param list<int> $ids */
+    private static function tellMentioned(Schedule $schedule, User $author, string $body, array $ids): void
+    {
+        DayBoard::tellMentioned($ids, $author, static::where($schedule), $body, "/schedules/{$schedule->id}");
     }
 
     public static function delete(ScheduleMessage $message): void
@@ -164,11 +203,43 @@ class ScheduleMessages
             ->values();
     }
 
-    private static function tellAround(Schedule $schedule, ScheduleMessage $message, User $author): void
+    /**
+     * Who wrote in the thread before without being on the schedule (a question asked from outside):
+     * they follow it and hear of new messages, while the schedule's day has not passed and they may
+     * still see it. Never the author.
+     *
+     * @return Collection<int, User>
+     */
+    public static function followers(Schedule $schedule, User $author): Collection
+    {
+        $last = $schedule->end ?? $schedule->start;
+        if (! $last || $last->copy()->timezone(config('app.timezone'))->toDateString() < DayBoard::today()) {
+            return collect();
+        }
+
+        $ids = $schedule->messages()
+            ->whereNotNull('body')
+            ->whereNotNull('user_id')
+            ->where('user_id', '!=', $author->id)
+            ->distinct()
+            ->pluck('user_id');
+
+        return User::query()->whereKey($ids)->get()
+            ->filter(fn(User $person) => $person->status && $person->approved_at && ScheduleAccess::canView($person, $schedule))
+            ->values();
+    }
+
+    /** @param list<int> $except  told otherwise (mentioned) */
+    private static function tellAround(Schedule $schedule, ScheduleMessage $message, User $author, array $except = []): void
     {
         $schedule->loadMissing('schedule_type');
 
-        foreach (static::recipients($schedule, $author) as $person) {
+        $people = static::recipients($schedule, $author)
+            ->merge(static::followers($schedule, $author))
+            ->unique('id')
+            ->reject(fn(User $person) => in_array($person->id, $except, true));
+
+        foreach ($people as $person) {
             try {
                 $person->notify(new ScheduleMessagePosted($schedule, $author, $message->body, yours: $person->id === $schedule->user_id));
             } catch (\Throwable $e) {

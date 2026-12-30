@@ -6,4 +6,7 @@ return [
 
     // Longest message accepted
     'max_length' => (int) env('SCHEDULE_MESSAGE_MAX_LENGTH', 2000),
+
+    // Longest a day notice may last, in days (DayBoard)
+    'notice_max_days' => (int) env('DAY_NOTICE_MAX_DAYS', 31),
 ];

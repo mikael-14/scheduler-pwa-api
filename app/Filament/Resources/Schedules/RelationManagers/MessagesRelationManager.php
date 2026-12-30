@@ -11,7 +11,8 @@ use App\Services\ScheduleAccess;
 use App\Services\ScheduleMessages;
 use Filament\Actions\Action;
 use Filament\Facades\Filament;
-use Filament\Forms\Components\Textarea;
+use App\Filament\Forms\Components\MentionTextarea;
+use App\Services\Mentions;
 use Filament\Notifications\Notification;
 use Filament\Resources\RelationManagers\RelationManager;
 use Filament\Support\Icons\Heroicon;
@@ -56,10 +57,24 @@ class MessagesRelationManager extends RelationManager
         return $user instanceof User ? $user : null;
     }
 
-    private static function bodyField(): Textarea
+    private function bodyField(): MentionTextarea
     {
-        return Textarea::make('body')
+        $schedule = $this->getOwnerRecord();
+
+        return MentionTextarea::make('body')
             ->label(__('Message'))
+            // @: whoever may see the schedule, the people on it first
+            ->mentionCandidatesUsing(function (string $search) use ($schedule) {
+                $schedule->loadMissing('schedule_users');
+                $onIt = collect([(int) $schedule->user_id])->merge($schedule->schedule_users->pluck('user_id'))->map(fn($id) => (int) $id)->filter()->all();
+
+                return Mentions::candidates(
+                    $search,
+                    ScheduleMessages::mayBeMentioned($schedule),
+                    array_values(array_unique([...$onIt, ...\App\Services\ScheduleTypeScope::managerIds((int) $schedule->schedule_type_id)])),
+                    except: self::actor()?->id,
+                );
+            })
             ->required()
             ->rows(4)
             ->maxLength(ScheduleMessage::maxLength())
@@ -90,7 +105,8 @@ class MessagesRelationManager extends RelationManager
                 TextColumn::make('body')
                     ->label(__('Message'))
                     ->wrap()
-                    ->formatStateUsing(fn(ScheduleMessage $record, $state) => $record->trashed() ? __('Message deleted') : $state)
+                    ->formatStateUsing(fn(ScheduleMessage $record, $state) => $record->trashed() ? __('Message deleted') : Mentions::html($state))
+                    ->html()
                     // a decision without a message: only its Decision column says something
                     ->placeholder(__('No message'))
                     ->color(fn(ScheduleMessage $record) => $record->trashed() ? 'gray' : null)
@@ -104,7 +120,7 @@ class MessagesRelationManager extends RelationManager
                 Action::make('postMessage')
                     ->label(__('Write a message'))
                     ->icon(Heroicon::OutlinedChatBubbleLeftEllipsis)
-                    ->schema([self::bodyField()])
+                    ->schema([$this->bodyField()])
                     ->modalSubmitActionLabel(__('Send'))
                     ->visible(fn() => self::actor() && ScheduleAccess::canView(self::actor(), $this->getOwnerRecord()))
                     ->action(function (array $data) {
@@ -118,7 +134,7 @@ class MessagesRelationManager extends RelationManager
                 Action::make('editMessage')
                     ->label(__('Edit'))
                     ->icon(Heroicon::OutlinedPencilSquare)
-                    ->schema([self::bodyField()])
+                    ->schema([$this->bodyField()])
                     ->fillForm(fn(ScheduleMessage $record) => ['body' => $record->body])
                     ->visible(fn(ScheduleMessage $record) => self::actor() && $record->canEdit(self::actor()))
                     ->action(function (ScheduleMessage $record, array $data) {

@@ -42,7 +42,7 @@ class ScheduleMessagePosted extends AppNotification
     /** In the app and on the phone: which schedule, then the start of the message. */
     protected function body(): string
     {
-        return $this->what() . "\n" . Str::limit(Str::squish($this->message), self::PREVIEW_LENGTH);
+        return $this->what() . "\n" . Str::limit(Str::squish(\App\Services\Mentions::plain($this->message)), self::PREVIEW_LENGTH);
     }
 
     protected function path(): string
@@ -55,7 +55,7 @@ class ScheduleMessagePosted extends AppNotification
     {
         $lines = array_map(
             fn(string $line) => static::escapeMarkdown($line),
-            array_values(array_filter(array_map('trim', preg_split('/\R/', $this->message)), fn($line) => $line !== ''))
+            array_values(array_filter(array_map('trim', preg_split('/\R/', \App\Services\Mentions::plain($this->message))), fn($line) => $line !== ''))
         );
 
         return [__('On :schedule:', ['schedule' => $this->what()]), ...$lines];
