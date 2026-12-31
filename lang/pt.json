@@ -776,7 +776,7 @@
     "On top until": "No topo até",
     "Empty: not pinned.": "Vazio: deixa de estar fixado.",
     "On top of that day, and sent to whoever is confirmed for it, also later.": "Fica no topo desse dia e é enviado a quem estiver confirmado, também mais tarde.",
-    "How the day went: everyone who reads the board is told.": "Como correu o dia: todos os que leem o quadro são avisados.",
+    "How the day went: everyone who reads the day board is told.": "Como correu o dia: todos os que leem o quadro do dia são avisados.",
     "Message pinned": "Mensagem fixada",
     "Message unpinned": "Mensagem desafixada"
 }

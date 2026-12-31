@@ -169,7 +169,7 @@ class DayMessagesRelationManager extends RelationManager
                             ->disabled(fn($get) => (bool) $get('report')),
                         Toggle::make('report')
                             ->label(__('Day report'))
-                            ->helperText(__('How the day went: everyone who reads the board is told.'))
+                            ->helperText(__('How the day went: everyone who reads the day board is told.'))
                             ->live()
                             ->disabled(fn($get) => (bool) $get('pinned')),
                     ])
