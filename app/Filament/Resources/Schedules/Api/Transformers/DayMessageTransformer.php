@@ -3,18 +3,21 @@
 namespace App\Filament\Resources\Schedules\Api\Transformers;
 
 use App\Models\DayMessage;
+use App\Models\DayMessageReceipt;
 use App\Services\DayBoard;
 use Illuminate\Http\Resources\Json\JsonResource;
 
 /**
  * A message of a day board (DayBoard), shaped like a schedule message (ScheduleMessageTransformer)
- * so the app shows both in one thread: `scope` tells them apart ("day" here).
+ * so the app shows both in one thread: `scope` tells them apart ("day" here). `kind` is null or
+ * `report` (how the day went). A pin has `pinned_until` (the last day it is on top), whether the
+ * viewer tapped "Got it" (`seen`) and who did (`seen_by`).
  *
  * @property DayMessage $resource
  */
 class DayMessageTransformer extends JsonResource
 {
-    public const RELATIONS = ['user:id,name,avatar_url,status'];
+    public const RELATIONS = ['user:id,name,avatar_url,status', 'receipts.user:id,name'];
 
     public function toArray($request)
     {
@@ -25,6 +28,10 @@ class DayMessageTransformer extends JsonResource
         $avatar = $author?->getFilamentAvatarUrl();
         $canDelete = $viewer ? $message->canDelete($viewer) : false;
         $staff = $viewer && DayBoard::isStaff($viewer, $message->schedule_type_id);
+        $pinned = ! $deleted && $message->isPinned();
+        $seen = $pinned
+            ? $message->receipts->filter(fn(DayMessageReceipt $receipt) => $receipt->seen_at !== null)->sortBy('seen_at')
+            : collect();
 
         return [
             'id' => $message->id,
@@ -38,7 +45,13 @@ class DayMessageTransformer extends JsonResource
                 'inactive' => $author->isInactive(),
             ] : null,
             'body' => $deleted ? null : $message->body,
-            'kind' => null,
+            'kind' => $message->kind,
+            'pinned_until' => $pinned ? $message->pinned_until->toDateString() : null,
+            'seen' => $viewer ? $seen->contains(fn(DayMessageReceipt $receipt) => $receipt->user_id === $viewer->id) : false,
+            'seen_by' => $seen->map(fn(DayMessageReceipt $receipt) => [
+                'id' => $receipt->user_id,
+                'name' => $receipt->user?->name,
+            ])->filter(fn($person) => $person['name'] !== null)->values(),
             'deleted' => $deleted,
             'event' => false,
             'edited' => ! $deleted && $message->edited_at !== null,
@@ -49,6 +62,7 @@ class DayMessageTransformer extends JsonResource
                 'edit' => $viewer ? $message->canEdit($viewer) : false,
                 'delete' => $canDelete,
                 'delete_until' => $canDelete && ! $staff ? $message->editableUntil()?->toIso8601String() : null,
+                'pin' => $viewer ? $message->canPin($viewer) : false,
             ],
         ];
     }

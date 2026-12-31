@@ -2,11 +2,9 @@
 namespace App\Filament\Resources\Schedules\Api\Handlers;
 
 use App\Filament\Resources\Schedules\Api\Transformers\DayMessageTransformer;
-use App\Filament\Resources\Schedules\Api\Transformers\DayNoticeTransformer;
 use App\Filament\Resources\Schedules\ScheduleResource;
 use App\Http\Handlers\ApprovedHandler;
 use App\Http\Handlers\Concerns\HandlesDayBoard;
-use App\Models\DayNotice;
 use App\Models\ScheduleMessage;
 use App\Services\DayBoard;
 use Illuminate\Http\Request;

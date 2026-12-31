@@ -10,7 +10,8 @@ use Illuminate\Support\Str;
 
 /**
  * Someone wrote on a type's day board: sent to the people on that type's schedules that day
- * (DayBoard::recipients), never to its author nor to whoever it mentions (they get MentionedYou).
+ * and to whoever wrote there before (DayBoard::postMessage), never to its author nor to whoever it
+ * mentions (they get MentionedYou). A day report is DayReportPosted.
  */
 class DayMessagePosted extends AppNotification
 {
@@ -23,10 +24,10 @@ class DayMessagePosted extends AppNotification
     }
 
     public function __construct(
-        private readonly ScheduleType $type,
-        private readonly string $day,
-        private readonly User $author,
-        private readonly string $message,
+        protected readonly ScheduleType $type,
+        protected readonly string $day,
+        protected readonly User $author,
+        protected readonly string $message,
     ) {
     }
 

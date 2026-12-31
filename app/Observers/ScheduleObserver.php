@@ -41,7 +41,7 @@ class ScheduleObserver
         // "all notifications": everyone else who wants to know
         ScheduleActivityFeed::instance()->booked($schedule);
 
-        // booked already approved: the notices for its day (people added later get theirs on joining)
+        // booked already approved: the pins for its day (people added later get theirs on joining)
         if ($schedule->status === ScheduleStatus::Approved) {
             $schedule->loadMissing('user');
             \App\Services\DayBoard::deliverForSchedule($schedule, [$schedule->user]);
@@ -80,7 +80,7 @@ class ScheduleObserver
 
         $this->tellEveryone($schedule);
 
-        $this->deliverDayNotices($schedule);
+        $this->deliverDayPins($schedule);
 
         // handed over to another owner (update_any_schedule); the owner cancelling tells the new
         // one themselves (ScheduleParticipation::handOver)
@@ -134,9 +134,9 @@ class ScheduleObserver
 
     /**
      * Approved now, or moved to another day or type while approved: its owner and people get the
-     * notices left for that day (DayBoard), each one once.
+     * pins left for that day (DayBoard), each one once.
      */
-    private function deliverDayNotices(Schedule $schedule): void
+    private function deliverDayPins(Schedule $schedule): void
     {
         if ($schedule->status !== ScheduleStatus::Approved
             || ! $schedule->wasChanged(['status', 'start', 'schedule_type_id', 'user_id'])) {

@@ -4,13 +4,13 @@ namespace App\Services;
 
 use App\Enums\ScheduleStatus;
 use App\Models\DayMessage;
-use App\Models\DayNotice;
-use App\Models\DayNoticeReceipt;
+use App\Models\DayMessageReceipt;
 use App\Models\Schedule;
 use App\Models\ScheduleType;
 use App\Models\User;
 use App\Notifications\DayMessagePosted;
-use App\Notifications\DayNoticePosted;
+use App\Notifications\DayPinsPosted;
+use App\Notifications\DayReportPosted;
 use App\Notifications\MentionedYou;
 use Carbon\Carbon;
 use Carbon\CarbonPeriod;
@@ -21,10 +21,12 @@ use Illuminate\Support\Collection;
  * one shift, so the people on them share
  *
  * - the day's messages (DayMessage), like a group chat: everyone on that day's pending and
- *   approved schedules is told, never the author;
- * - notices (DayNotice) for the people going from `date` to `until_date`: sent right away to
- *   whoever is confirmed (an approved schedule) for one of those days, and to anyone confirmed
- *   later, once (DayNoticeReceipt). "Got it" marks one as seen.
+ *   approved schedules is told, and whoever wrote there before, never the author;
+ * - pins: a message pinned from its day to `pinned_until`, on top of those days. Sent right away
+ *   to whoever is confirmed (an approved schedule) for one of them, and to anyone confirmed
+ *   later, once (DayMessageReceipt). "Got it" marks one as seen;
+ * - day reports ("how did it go", from someone whose schedule that day has started): everyone
+ *   who reads the board is told, and the next day's board shows them.
  *
  * Anyone who sees the shared agenda (view_any_schedule), or is on one of that day's schedules,
  * reads and writes. Each schedule's own thread (ScheduleMessages) stays: decisions and their
@@ -40,7 +42,7 @@ class DayBoard
         return $type !== null && $type->shared_day_messages && $type->status;
     }
 
-    /** Approvers and admins of the type: delete any message or notice. */
+    /** Approvers and admins of the type: delete any message, pin or unpin any. */
     public static function isStaff(User $user, ?int $typeId): bool
     {
         return ScheduleTypeScope::can($user, 'approve_schedule', $typeId)
@@ -66,8 +68,8 @@ class DayBoard
 
     /**
      * For the schedules whose type shares a day board, how much is on that day's board:
-     * `day_messages_count` (its messages) and `day_notices_count` (the notices covering the day),
-     * set on each, as withCount would. Two queries for the whole list.
+     * `day_messages_count` (its messages) and `day_pins_count` (the pins on top of that day), set
+     * on each, as withCount would. Two queries for the whole list.
      *
      * @param  iterable<Schedule>  $schedules
      */
@@ -93,18 +95,19 @@ class DayBoard
             ->get(['schedule_type_id', 'date'])
             ->countBy(fn(DayMessage $message) => (int) $message->schedule_type_id . '|' . $message->date->toDateString());
 
-        $notices = DayNotice::query()
+        $pins = DayMessage::query()
             ->whereIn('schedule_type_id', $typeIds)
+            ->whereNotNull('pinned_until')
             ->whereDate('date', '<=', $to)
-            ->whereDate('until_date', '>=', $from)
-            ->get(['schedule_type_id', 'date', 'until_date']);
+            ->whereDate('pinned_until', '>=', $from)
+            ->get(['schedule_type_id', 'date', 'pinned_until']);
 
         foreach ($boards as [$schedule, $board]) {
             $key = $board['type_id'] . '|' . $board['date'];
             $schedule->setAttribute('day_messages_count', (int) ($messages[$key] ?? 0));
-            $schedule->setAttribute('day_notices_count', $notices->filter(fn(DayNotice $notice) => (int) $notice->schedule_type_id === $board['type_id']
-                && $notice->date->toDateString() <= $board['date']
-                && $notice->until_date->toDateString() >= $board['date'])->count());
+            $schedule->setAttribute('day_pins_count', $pins->filter(fn(DayMessage $pin) => (int) $pin->schedule_type_id === $board['type_id']
+                && $pin->date->toDateString() <= $board['date']
+                && $pin->pinned_until->toDateString() >= $board['date'])->count());
         }
     }
 
@@ -135,11 +138,11 @@ class DayBoard
         return Carbon::parse($day)->format(config('app.date_format', 'Y-m-d'));
     }
 
-    /** "26/12/2026", or "26/12/2026 – 31/12/2026". */
-    public static function rangeLabel(DayNotice $notice): string
+    /** A pin's days: "26/12/2026", or "26/12/2026 – 31/12/2026". */
+    public static function pinLabel(DayMessage $pin): string
     {
-        $from = $notice->date->toDateString();
-        $until = $notice->until_date->toDateString();
+        $from = $pin->date->toDateString();
+        $until = ($pin->pinned_until ?? $pin->date)->toDateString();
 
         return $from === $until ? static::dayLabel($from) : static::dayLabel($from) . ' – ' . static::dayLabel($until);
     }
@@ -256,7 +259,16 @@ class DayBoard
 
     // ---------------------------------------------------------------- messages
 
-    public static function postMessage(ScheduleType $type, string $day, User $author, string $body): DayMessage
+    /**
+     * Write on a day's board. Whoever it mentions gets "mentioned you"; then
+     * - pinned (on top of that day, see pin()): the people confirmed for that day get it as a pin;
+     * - a report: everyone who reads the board (readers()) is told;
+     * - otherwise, and for whoever the above left out: the people on that day (pending or
+     *   approved) and whoever wrote there before (followers()).
+     * Never its author. The caller checks that a pin's day is still to come and that the author may
+     * report (mayReport).
+     */
+    public static function postMessage(ScheduleType $type, string $day, User $author, string $body, bool $pinned = false, bool $report = false): DayMessage
     {
         [$body, $mentioned] = Mentions::resolve(ScheduleMessages::clean($body), static::mayBeMentioned($type, $day));
 
@@ -265,19 +277,79 @@ class DayBoard
             'date' => $day,
             'user_id' => $author->id,
             'body' => $body,
+            'kind' => $report ? DayMessage::KIND_REPORT : null,
+            'pinned_until' => $pinned && ! $report ? $day : null,
         ]);
+        $message->setRelation('user', $author)->setRelation('schedule_type', $type);
 
         $mentioned = array_values(array_diff(Mentions::sync($message, $mentioned), [$author->id]));
         static::tellMentioned($mentioned, $author, static::where($type, $day), $body, static::path($type->id, $day));
+        $told = $mentioned;
 
-        static::people($type->id, [$day], self::ON_THE_DAY)
-            ->map(fn(array $entry) => $entry['user'])
-            ->merge(static::followers($type, $day, $author))
+        if ($message->isPinned()) {
+            // they read it through the mention: not told again when confirmed
+            static::markNotified($message, $mentioned);
+            $told = [...$told, ...static::deliverPin($message)];
+        }
+
+        $audience = $report
+            ? static::readers($type, $day)
+            : static::people($type->id, [$day], self::ON_THE_DAY)
+                ->map(fn(array $entry) => $entry['user'])
+                ->merge(static::followers($type, $day, $author));
+
+        $audience
             ->unique('id')
-            ->reject(fn(User $person) => $person->id === $author->id || in_array($person->id, $mentioned, true))
-            ->each(fn(User $person) => static::send($person, new DayMessagePosted($type, $day, $author, $body)));
+            ->reject(fn(User $person) => $person->id === $author->id || in_array($person->id, $told, true))
+            ->each(fn(User $person) => static::send($person, $report
+                ? new DayReportPosted($type, $day, $author, $body)
+                : new DayMessagePosted($type, $day, $author, $body)));
 
         return $message;
+    }
+
+    /**
+     * Everyone who reads the board that day (canView): whoever sees the shared agenda, and the
+     * people on that day's schedules. Active and approved.
+     *
+     * @return Collection<int, User>
+     */
+    public static function readers(ScheduleType $type, string $day): Collection
+    {
+        if (! static::isEnabled($type)) {
+            return collect();
+        }
+
+        return User::query()->where('status', true)->whereNotNull('approved_at')->get()
+            ->filter(fn(User $person) => $person->can('view_any_schedule'))
+            ->merge(static::people($type->id, [$day], self::ON_THE_DAY)->map(fn(array $entry) => $entry['user']))
+            ->unique('id')
+            ->values();
+    }
+
+    /**
+     * May tell how that day went: they own or take part in (not cancelled) one of that day's
+     * pending or approved schedules of the type, and it has started.
+     */
+    public static function mayReport(User $user, ScheduleType $type, string $day): bool
+    {
+        return static::isEnabled($type) && static::schedulesOn($type->id, [$day], self::ON_THE_DAY)
+            ->where('start', '<=', now())
+            ->where(fn($q) => $q->where('user_id', $user->id)
+                ->orWhereHas('schedule_users', fn($su) => $su->where('user_id', $user->id)))
+            ->exists();
+    }
+
+    /** The reports of the day before (Y-m-d), oldest first: "how yesterday went", for the next team. */
+    public static function reportsBefore(ScheduleType $type, string $day): Collection
+    {
+        $before = Carbon::parse($day)->subDay()->toDateString();
+
+        return $type->day_messages()
+            ->where('kind', DayMessage::KIND_REPORT)
+            ->whereDate('date', $before)
+            ->oldest()->orderBy('id')
+            ->get();
     }
 
     /**
@@ -321,109 +393,108 @@ class DayBoard
 
         $added = array_values(array_diff(Mentions::sync($message, $mentioned), [$author->id]));
         static::tellMentioned($added, $author, static::where($type, $day), $body, static::path($type->id, $day));
+        if ($message->isPinned()) {
+            static::markNotified($message, $added);
+        }
 
         return $message;
     }
 
-    // ---------------------------------------------------------------- notices
+    // ---------------------------------------------------------------- pins
 
-    /** Longest a notice may last, in days (from `date` to `until_date`, both counted). */
-    public static function noticeMaxDays(): int
+    /** Longest a message may stay pinned, in days (from its day to `pinned_until`, both counted). */
+    public static function pinMaxDays(): int
     {
-        return max(1, (int) config('schedule_messages.notice_max_days', 31));
-    }
-
-    public static function postNotice(ScheduleType $type, User $author, string $date, ?string $until, string $body): DayNotice
-    {
-        $until = $until ?: $date;
-        [$body, $mentioned] = Mentions::resolve(ScheduleMessages::clean($body), static::mayBeMentioned($type, $date));
-
-        $notice = DayNotice::create([
-            'schedule_type_id' => $type->id,
-            'date' => $date,
-            'until_date' => $until,
-            'user_id' => $author->id,
-            'body' => $body,
-        ]);
-        $notice->setRelation('user', $author)->setRelation('schedule_type', $type);
-
-        $mentioned = array_values(array_diff(Mentions::sync($notice, $mentioned), [$author->id]));
-        static::tellMentioned($mentioned, $author, static::where($type, $date), $body, static::path($type->id, $date));
-        // they read it through the mention: not told again when confirmed
-        static::markNotified($notice, $mentioned);
-
-        static::deliverNotice($notice);
-
-        return $notice;
+        return max(1, (int) config('schedule_messages.pin_max_days', 31));
     }
 
     /**
-     * Change a notice's text or days. People it mentions anew are told; people confirmed for a
-     * day it now covers get it, once.
+     * Why a message of that day (Y-m-d) cannot stay pinned until $until, or null when it can: not
+     * before its day, at least until today (a pin is for the people still going), and at most
+     * pinMaxDays() days in all.
      */
-    public static function editNotice(DayNotice $notice, User $author, string $date, ?string $until, string $body): DayNotice
+    public static function pinProblem(string $day, string $until): ?string
     {
-        $type = $notice->schedule_type;
-        $until = $until ?: $date;
-        [$body, $mentioned] = Mentions::resolve(ScheduleMessages::clean($body), static::mayBeMentioned($type, $date));
-
-        $notice->fill(['date' => $date, 'until_date' => $until]);
-        if ($body !== $notice->body) {
-            $notice->body = $body;
-            $notice->edited_at = now();
+        if ($until < $day) {
+            return __('A pin cannot end before its day.');
         }
-        $notice->save();
 
-        $added = array_values(array_diff(Mentions::sync($notice, $mentioned), [$author->id]));
-        static::tellMentioned($added, $author, static::where($type, $date), $body, static::path($type->id, $date));
-        static::markNotified($notice, $added);
+        if ($until < static::today()) {
+            return __('A pin must stay at least until today.');
+        }
 
-        static::deliverNotice($notice);
+        if (Carbon::parse($day)->diffInDays(Carbon::parse($until)) + 1 > static::pinMaxDays()) {
+            return __('A message can stay pinned for at most :days days.', ['days' => static::pinMaxDays()]);
+        }
 
-        return $notice;
+        return null;
     }
 
-    /** "Got it": the person read it. */
-    public static function markSeen(DayNotice $notice, User $user): void
+    /**
+     * Pin it until $until (Y-m-d, valid by pinProblem), or unpin it (null). People confirmed for a
+     * day it now covers get it, once; whoever it mentions read it already.
+     */
+    public static function pin(DayMessage $message, ?string $until): DayMessage
     {
-        $receipt = DayNoticeReceipt::firstOrNew(['day_notice_id' => $notice->id, 'user_id' => $user->id]);
+        $message->pinned_until = $until;
+        $message->save();
+
+        if ($until !== null) {
+            static::markNotified($message, $message->mentions()->pluck('user_id')->map(fn($id) => (int) $id)->all());
+            static::deliverPin($message);
+        }
+
+        return $message;
+    }
+
+    /** "Got it": the person read the pin. */
+    public static function markSeen(DayMessage $pin, User $user): void
+    {
+        $receipt = DayMessageReceipt::firstOrNew(['day_message_id' => $pin->id, 'user_id' => $user->id]);
         $receipt->seen_at ??= now();
         $receipt->save();
     }
 
     /**
-     * The open notices for whoever is confirmed for one of its days (from today on): each person
-     * once, about the first of their days it covers. Not its author; not anyone told already.
+     * A pin, for whoever is confirmed for one of its days (from today on): each person once, about
+     * the first of their days it covers. Not its author; not anyone told already.
+     *
+     * @return list<int>  who was told now
      */
-    public static function deliverNotice(DayNotice $notice): void
+    public static function deliverPin(DayMessage $pin): array
     {
-        $type = $notice->schedule_type;
+        $type = $pin->schedule_type;
 
-        if (! static::isEnabled($type) || $notice->trashed()) {
-            return;
+        if (! static::isEnabled($type) || $pin->trashed() || ! $pin->isPinned()) {
+            return [];
         }
 
-        $from = max($notice->date->toDateString(), static::today());
-        $until = $notice->until_date->toDateString();
+        $from = max($pin->date->toDateString(), static::today());
+        $until = $pin->pinned_until->toDateString();
 
         if ($from > $until) {
-            return;
+            return [];
         }
 
         $days = collect(CarbonPeriod::create($from, $until))->map(fn(Carbon $day) => $day->toDateString())->all();
-        $told = $notice->receipts()->whereNotNull('notified_at')->pluck('user_id')->map(fn($id) => (int) $id)->all();
+        $told = $pin->receipts()->whereNotNull('notified_at')->pluck('user_id')->map(fn($id) => (int) $id)->all();
+        $pin->loadMissing('user');
+        $now = [];
 
         static::people($type->id, $days, [ScheduleStatus::Approved])
-            ->reject(fn(array $entry) => $entry['user']->id === $notice->user_id || in_array($entry['user']->id, $told, true))
-            ->each(function (array $entry) use ($type, $notice) {
-                static::markNotified($notice, [$entry['user']->id]);
-                static::send($entry['user'], new DayNoticePosted($type, $entry['day'], collect([$notice])));
+            ->reject(fn(array $entry) => $entry['user']->id === $pin->user_id || in_array($entry['user']->id, $told, true))
+            ->each(function (array $entry) use ($type, $pin, &$now) {
+                static::markNotified($pin, [$entry['user']->id]);
+                static::send($entry['user'], new DayPinsPosted($type, $entry['day'], collect([$pin])));
+                $now[] = (int) $entry['user']->id;
             });
+
+        return $now;
     }
 
     /**
      * A schedule just confirmed (approved, booked approved, moved while approved) or someone
-     * just joining an approved one: the open notices for its day, to those of $people not told
+     * just joining an approved one: the pins on top of its day, to those of $people not told
      * yet. One notification with all of them.
      *
      * @param  iterable<User|null>  $people
@@ -438,9 +509,9 @@ class DayBoard
             return;
         }
 
-        $notices = DayNotice::query()->covering($type->id, $day)->with('user')->orderBy('date')->orderBy('id')->get();
+        $pins = DayMessage::query()->pinnedOn($type->id, $day)->with('user')->orderBy('date')->orderBy('id')->get();
 
-        if ($notices->isEmpty()) {
+        if ($pins->isEmpty()) {
             return;
         }
 
@@ -449,32 +520,32 @@ class DayBoard
                 continue;
             }
 
-            $told = DayNoticeReceipt::query()
+            $told = DayMessageReceipt::query()
                 ->where('user_id', $person->id)
-                ->whereIn('day_notice_id', $notices->pluck('id'))
+                ->whereIn('day_message_id', $pins->pluck('id'))
                 ->whereNotNull('notified_at')
-                ->pluck('day_notice_id')
+                ->pluck('day_message_id')
                 ->all();
 
-            $fresh = $notices->reject(fn(DayNotice $notice) => $notice->user_id === $person->id || in_array($notice->id, $told, true))->values();
+            $fresh = $pins->reject(fn(DayMessage $pin) => $pin->user_id === $person->id || in_array($pin->id, $told, true))->values();
 
             if ($fresh->isEmpty()) {
                 continue;
             }
 
-            foreach ($fresh as $notice) {
-                static::markNotified($notice, [$person->id]);
+            foreach ($fresh as $pin) {
+                static::markNotified($pin, [$person->id]);
             }
 
-            static::send($person, new DayNoticePosted($type, $day, $fresh));
+            static::send($person, new DayPinsPosted($type, $day, $fresh));
         }
     }
 
     /** @param list<int> $ids */
-    private static function markNotified(DayNotice $notice, array $ids): void
+    private static function markNotified(DayMessage $pin, array $ids): void
     {
         foreach ($ids as $id) {
-            $receipt = DayNoticeReceipt::firstOrNew(['day_notice_id' => $notice->id, 'user_id' => $id]);
+            $receipt = DayMessageReceipt::firstOrNew(['day_message_id' => $pin->id, 'user_id' => $id]);
             $receipt->notified_at ??= now();
             $receipt->save();
         }

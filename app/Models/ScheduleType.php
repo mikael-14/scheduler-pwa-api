@@ -113,16 +113,10 @@ class ScheduleType extends Model implements Auditable
 		return $this->belongsTo(User::class, 'created_by');
 	}
 
-	/** Its day boards' chat (DayBoard). */
+	/** Its day boards' chat, pins and reports (DayBoard). */
 	public function day_messages()
 	{
 		return $this->hasMany(DayMessage::class);
-	}
-
-	/** Its notices for the people going on given days (DayBoard). */
-	public function day_notices()
-	{
-		return $this->hasMany(DayNotice::class);
 	}
 
 	/** Its fixed times, when it uses slots (shifts). */

@@ -31,6 +31,11 @@ class NotificationController extends Controller
         \App\Notifications\ScheduleHandedOverToYou::class => 'booked_for_you',
         \App\Notifications\ScheduleUpdated::class => 'schedule_updated',
         \App\Notifications\ScheduleMessagePosted::class => 'schedule_message',
+        // the day board (DayBoard): a message, pins for a day one goes, a day report; a mention anywhere
+        \App\Notifications\DayMessagePosted::class => 'day_message',
+        \App\Notifications\DayPinsPosted::class => 'day_pin',
+        \App\Notifications\DayReportPosted::class => 'day_report',
+        \App\Notifications\MentionedYou::class => 'mention',
         \App\Notifications\CoverageAlert::class => 'coverage',
         \App\Notifications\CustomNotification::class => 'announcement',
         \App\Notifications\AccountApproved::class => 'account',

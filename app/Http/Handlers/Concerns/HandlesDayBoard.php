@@ -3,7 +3,6 @@
 namespace App\Http\Handlers\Concerns;
 
 use App\Models\DayMessage;
-use App\Models\DayNotice;
 use App\Models\ScheduleType;
 use App\Models\User;
 use App\Services\DayBoard;
@@ -41,44 +40,47 @@ trait HandlesDayBoard
         return $message?->setRelation('schedule_type', $type);
     }
 
-    /** A notice of the type, when the user may read its board (on its first day). */
-    protected function visibleNotice(User $user, mixed $typeId, mixed $noticeId): ?DayNotice
-    {
-        if (! is_numeric($typeId) || ! is_numeric($noticeId)) {
-            return null;
-        }
-
-        $notice = DayNotice::query()->where('schedule_type_id', (int) $typeId)->whereKey((int) $noticeId)->with('schedule_type')->first();
-
-        return $notice && DayBoard::canView($user, $notice->schedule_type, $notice->date->toDateString()) ? $notice : null;
-    }
-
     /**
-     * A notice's days and text, validated: from today on (an edited one may keep its first day),
-     * `until_date` (optional: the same day)
-     * not before `date` and at most DayBoard::noticeMaxDays() days in all.
+     * A new message's text and what it is: `pinned` (on top of that day: from today on) or `report`
+     * ("how did it go": only once the author's own schedule that day has started), not both.
      *
-     * @return array{date: string, until_date: string, body: string}
+     * @return array{body: string, pinned: bool, report: bool}
      */
-    protected function validatedNotice(Request $request, ?DayNotice $editing = null): array
+    protected function validatedPost(Request $request, ScheduleType $type, string $day): array
     {
-        // a notice that already started keeps its first day
-        $kept = $editing && $request->input('date') === $editing->date->toDateString();
-
-        $data = $request->validate([
-            'date' => ['required', 'date_format:Y-m-d', ...($kept ? [] : ['after_or_equal:' . DayBoard::today()])],
-            'until_date' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:date'],
+        $flags = $request->validate([
+            'pinned' => ['sometimes', 'boolean'],
+            'report' => ['sometimes', 'boolean', 'prohibited_if_accepted:pinned'],
         ]);
         $body = $this->validatedBody($request);
-        $until = ($data['until_date'] ?? null) ?: $data['date'];
+        $pinned = (bool) ($flags['pinned'] ?? false);
+        $report = (bool) ($flags['report'] ?? false);
 
-        $days = \Carbon\Carbon::parse($data['date'])->diffInDays(\Carbon\Carbon::parse($until)) + 1;
-        if ($days > DayBoard::noticeMaxDays()) {
+        if ($pinned && ($problem = DayBoard::pinProblem($day, $day))) {
+            throw ValidationException::withMessages(['pinned' => [$problem]]);
+        }
+
+        if ($report && ! DayBoard::mayReport($request->user(), $type, $day)) {
             throw ValidationException::withMessages([
-                'until_date' => [__('A notice can last at most :days days.', ['days' => DayBoard::noticeMaxDays()])],
+                'report' => [__('Only the people of that day can tell how it went, once their schedule has started.')],
             ]);
         }
 
-        return ['date' => $data['date'], 'until_date' => $until, 'body' => $body];
+        return ['body' => $body, 'pinned' => $pinned, 'report' => $report];
+    }
+
+    /** The last day a pin stays on top (`pinned_until`, null = unpin), valid for its day. */
+    protected function validatedPinUntil(Request $request, DayMessage $message): ?string
+    {
+        $data = $request->validate([
+            'pinned_until' => ['present', 'nullable', 'date_format:Y-m-d'],
+        ]);
+        $until = $data['pinned_until'] ?? null;
+
+        if ($until !== null && ($problem = DayBoard::pinProblem($message->date->toDateString(), $until))) {
+            throw ValidationException::withMessages(['pinned_until' => [$problem]]);
+        }
+
+        return $until;
     }
 }

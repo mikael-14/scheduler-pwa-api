@@ -3,14 +3,15 @@
 namespace Tests\Feature;
 
 use App\Enums\ScheduleStatus;
-use App\Models\DayNotice;
+use App\Models\DayMessage;
 use App\Models\Schedule;
 use App\Models\ScheduleMessage;
 use App\Models\ScheduleType;
 use App\Models\ScheduleUser;
 use App\Models\User;
 use App\Notifications\DayMessagePosted;
-use App\Notifications\DayNoticePosted;
+use App\Notifications\DayPinsPosted;
+use App\Notifications\DayReportPosted;
 use App\Notifications\MentionedYou;
 use App\Notifications\ScheduleMessagePosted;
 use App\Services\DayBoard;
@@ -23,7 +24,7 @@ use Spatie\Permission\Models\Role;
 use Tests\TestCase;
 
 /**
- * The day board of a type with shared_day_messages (DayBoard): its messages, its notices (told
+ * The day board of a type with shared_day_messages (DayBoard): its messages, its pins (told
  * to the confirmed people now and to anyone confirmed later, once), "Got it", and @mentions in
  * every thread.
  */
@@ -44,7 +45,7 @@ class DayBoardTest extends TestCase
     {
         parent::setUp();
         Notification::fake();
-        config(['schedule_messages.edit_minutes' => 15, 'schedule_messages.notice_max_days' => 31]);
+        config(['schedule_messages.edit_minutes' => 15, 'schedule_messages.pin_max_days' => 31]);
 
         $this->shelter = ScheduleType::create([
             'name' => 'Abrigo', 'color' => '#112233', 'status' => true, 'range' => true,
@@ -100,6 +101,29 @@ class DayBoardTest extends TestCase
         return ScheduleUser::withoutEvents(fn() => ScheduleUser::create([
             'schedule_id' => $schedule->id, 'user_id' => $user->id, 'status' => $schedule->status,
         ]));
+    }
+
+    /** Post on a board (as whoever is signed in) and return the message's id. */
+    private function postOn(int $fromToday, array $data): int
+    {
+        return (int) $this->postJson($this->board($fromToday) . '/messages', $data)->assertCreated()->json('data.id');
+    }
+
+    private function pinUrl(int $fromToday, int $id): string
+    {
+        return $this->board($fromToday) . "/messages/{$id}/pin";
+    }
+
+    /** A schedule of today that has started already (from midnight). */
+    private function startedToday(User $owner): Schedule
+    {
+        $schedule = new Schedule([
+            'schedule_type_id' => $this->shelter->id, 'user_id' => $owner->id, 'status' => ScheduleStatus::Approved,
+            'start' => now()->startOfDay(), 'end' => now()->endOfDay()->subMinute(),
+        ]);
+        $schedule->saveQuietly();
+
+        return $schedule;
     }
 
     private function board(int $fromToday = 1): string
@@ -159,7 +183,7 @@ class DayBoardTest extends TestCase
         $this->getJson(self::URL . "/board/{$this->shelter->id}/" . $this->day(2))->assertJsonCount(0, 'data.messages');
     }
 
-    public function test_a_notice_goes_to_the_confirmed_people_now_and_to_anyone_confirmed_later_once(): void
+    public function test_a_pin_goes_to_the_confirmed_people_now_and_to_anyone_confirmed_later_once(): void
     {
         $admin = $this->admin();
         $confirmed = $this->volunteer('Confirmada');
@@ -171,80 +195,150 @@ class DayBoardTest extends TestCase
         $pending = $this->schedule($waiting, ScheduleStatus::Pending);
 
         Sanctum::actingAs($author);
-        $data = $this->postJson(self::URL . "/board/{$this->shelter->id}/notices", [
-            'date' => $this->day(1), 'body' => 'O Bolt toma o remédio às 18:00',
-        ])->assertCreated()->json('data');
+        $data = $this->postJson($this->board() . '/messages', ['body' => 'O Bolt toma o remédio às 18:00', 'pinned' => true])
+            ->assertCreated()->json('data');
 
-        // no "until": the same day
-        $this->assertSame($this->day(1), $data['until_date']);
+        // pinned on its own day
+        $this->assertSame($this->day(1), $data['pinned_until']);
 
-        Notification::assertSentTo($confirmed, DayNoticePosted::class);
-        Notification::assertNotSentTo([$waiting, $author], DayNoticePosted::class);
+        // the confirmed get it as a pin, the pending as an ordinary message (once each)
+        Notification::assertSentTo($confirmed, DayPinsPosted::class);
+        Notification::assertNotSentTo($confirmed, DayMessagePosted::class);
+        Notification::assertSentTo($waiting, DayMessagePosted::class);
+        Notification::assertNotSentTo([$waiting, $author], DayPinsPosted::class);
 
         // approved later: told then
         Sanctum::actingAs($admin);
         $this->postJson(self::URL . "/{$pending->id}/approve", [])->assertSuccessful();
-        Notification::assertSentTo($waiting, DayNoticePosted::class);
+        Notification::assertSentTo($waiting, DayPinsPosted::class);
 
         // joining an approved schedule: told on joining, once
         Sanctum::actingAs($joiner);
         $this->postJson(self::URL . "/{$pending->id}/participation", [])->assertSuccessful();
-        Notification::assertSentToTimes($joiner, DayNoticePosted::class, 1);
+        Notification::assertSentToTimes($joiner, DayPinsPosted::class, 1);
 
         // a change to the schedule while approved does not tell anyone twice
         Sanctum::actingAs($admin);
         $pending->refresh()->update(['end' => $pending->end->copy()->addHour()]);
-        Notification::assertSentToTimes($waiting, DayNoticePosted::class, 1);
-        Notification::assertSentToTimes($confirmed, DayNoticePosted::class, 1);
+        Notification::assertSentToTimes($waiting, DayPinsPosted::class, 1);
+        Notification::assertSentToTimes($confirmed, DayPinsPosted::class, 1);
     }
 
-    public function test_a_notice_covers_its_days_and_is_validated(): void
+    public function test_a_pin_stays_on_top_until_its_last_day_and_is_validated(): void
     {
         $author = $this->volunteer('Rui');
+        $later = $this->volunteer('Vai depois');
+        $this->schedule($later, ScheduleStatus::Approved, 3);
         Sanctum::actingAs($author);
-        $url = self::URL . "/board/{$this->shelter->id}/notices";
 
-        $this->postJson($url, ['date' => $this->day(-1), 'body' => 'x'])->assertUnprocessable()->assertJsonValidationErrors('date');
-        $this->postJson($url, ['date' => $this->day(3), 'until_date' => $this->day(2), 'body' => 'x'])->assertUnprocessable()->assertJsonValidationErrors('until_date');
-        $this->postJson($url, ['date' => $this->day(1), 'until_date' => $this->day(40), 'body' => 'x'])->assertUnprocessable()->assertJsonValidationErrors('until_date');
-        $this->postJson($url, ['date' => $this->day(1), 'body' => '   '])->assertUnprocessable()->assertJsonValidationErrors('body');
+        // a past day cannot be pinned; a report is never pinned
+        $this->postJson($this->board(-1) . '/messages', ['body' => 'x', 'pinned' => true])->assertUnprocessable()->assertJsonValidationErrors('pinned');
+        $this->postJson($this->board(1) . '/messages', ['body' => 'x', 'pinned' => true, 'report' => true])->assertUnprocessable()->assertJsonValidationErrors('report');
 
-        $this->postJson($url, ['date' => $this->day(1), 'until_date' => $this->day(3), 'body' => 'Portão avariado'])->assertCreated();
+        $id = $this->postOn(1, ['body' => 'Portão avariado', 'pinned' => true]);
+        $this->getJson($this->board(1))->assertJsonCount(1, 'data.pins')->assertJsonPath('data.pins.0.id', $id);
+        $this->getJson($this->board(2))->assertJsonCount(0, 'data.pins');
+        Notification::assertNotSentTo($later, DayPinsPosted::class);
 
-        $this->getJson($this->board(0))->assertJsonCount(0, 'data.notices');
-        $this->getJson($this->board(1))->assertJsonCount(1, 'data.notices');
-        $this->getJson($this->board(3))->assertJsonCount(1, 'data.notices');
-        $this->getJson($this->board(4))->assertJsonCount(0, 'data.notices');
+        // not before its day, not past the longest pin, not without saying until when
+        $this->postJson($this->pinUrl(1, $id), ['pinned_until' => $this->day(0)])->assertUnprocessable()->assertJsonValidationErrors('pinned_until');
+        $this->postJson($this->pinUrl(1, $id), ['pinned_until' => $this->day(40)])->assertUnprocessable()->assertJsonValidationErrors('pinned_until');
+        $this->postJson($this->pinUrl(1, $id), [])->assertUnprocessable()->assertJsonValidationErrors('pinned_until');
+
+        // for more days: on top of each, and whoever is confirmed for a new day is told, once
+        $this->postJson($this->pinUrl(1, $id), ['pinned_until' => $this->day(3)])->assertOk()->assertJsonPath('data.pinned_until', $this->day(3));
+        $this->getJson($this->board(3))->assertJsonCount(1, 'data.pins');
+        $this->getJson($this->board(4))->assertJsonCount(0, 'data.pins');
+        // only on its own day's thread
+        $this->getJson($this->board(3))->assertJsonCount(0, 'data.messages');
+        Notification::assertSentToTimes($later, DayPinsPosted::class, 1);
+        $this->postJson($this->pinUrl(1, $id), ['pinned_until' => $this->day(3)])->assertOk();
+        Notification::assertSentToTimes($later, DayPinsPosted::class, 1);
+
+        // unpinned: an ordinary message again
+        $this->postJson($this->pinUrl(1, $id), ['pinned_until' => null])->assertOk()->assertJsonPath('data.pinned_until', null);
+        $this->getJson($this->board(1))->assertJsonCount(0, 'data.pins')->assertJsonCount(1, 'data.messages');
     }
 
-    public function test_got_it_and_who_edits_or_deletes_a_notice(): void
+    public function test_got_it_and_who_pins_or_unpins(): void
     {
         $author = $this->volunteer('Rui');
         $maria = $this->volunteer('Maria');
         $admin = $this->admin();
-        $url = self::URL . "/board/{$this->shelter->id}/notices";
 
         Sanctum::actingAs($author);
-        $id = $this->postJson($url, ['date' => $this->day(1), 'body' => 'Portão avariado'])->json('data.id');
+        $id = $this->postOn(1, ['body' => 'Portão avariado', 'pinned' => true]);
+        $this->postJson($this->pinUrl(1, $id), ['pinned_until' => $this->day(2)])->assertOk();
 
+        // "Got it" from any day it is on top of; not from a day it is not
         Sanctum::actingAs($maria);
-        $this->postJson("{$url}/{$id}/seen")->assertOk()
+        $this->postJson($this->board(2) . "/messages/{$id}/seen")->assertOk()
             ->assertJsonPath('data.seen', true)
             ->assertJsonPath('data.seen_by.0.name', 'Maria');
-        $this->patchJson("{$url}/{$id}", ['date' => $this->day(1), 'body' => 'Outra coisa'])->assertForbidden();
-        $this->deleteJson("{$url}/{$id}")->assertForbidden();
+        $this->postJson($this->board(3) . "/messages/{$id}/seen")->assertNotFound();
+        $this->getJson($this->board(1))->assertJsonPath('data.pins.0.can.pin', false);
 
-        Sanctum::actingAs($author);
-        $this->patchJson("{$url}/{$id}", ['date' => $this->day(1), 'until_date' => $this->day(2), 'body' => 'Portão arranjado amanhã'])
-            ->assertOk()
-            ->assertJsonPath('data.edited', true)
-            ->assertJsonPath('data.until_date', $this->day(2));
+        // someone else's: neither pin nor unpin
+        $this->postJson($this->pinUrl(1, $id), ['pinned_until' => null])->assertForbidden();
 
-        // staff delete any
+        // staff of the type: unpin, and delete any
         Sanctum::actingAs($admin);
-        $this->deleteJson("{$url}/{$id}")->assertOk();
-        $this->assertSoftDeleted(DayNotice::class, ['id' => $id]);
-        $this->getJson($this->board(1))->assertJsonCount(0, 'data.notices');
+        $this->getJson($this->board(1))->assertJsonPath('data.pins.0.can.pin', true);
+        $this->postJson($this->pinUrl(1, $id), ['pinned_until' => null])->assertOk();
+        $this->deleteJson($this->board(1) . "/messages/{$id}")->assertOk();
+        $this->assertSoftDeleted(DayMessage::class, ['id' => $id]);
+        $this->postJson($this->pinUrl(1, $id), ['pinned_until' => $this->day(1)])->assertNotFound();
+    }
+
+    public function test_a_day_report_tells_everyone_who_reads_the_board(): void
+    {
+        $olga = $this->volunteer('Olga');
+        $rui = $this->volunteer('Rui');
+        $tomorrow = $this->volunteer('Pedro amanhã');
+        $notOnIt = $this->person('viewer', ['view_schedule'], 'Sem agenda');
+        $this->startedToday($olga);
+        $this->schedule($tomorrow, ScheduleStatus::Approved, 1);
+        $this->schedule($rui, ScheduleStatus::Approved, 0)->forceFill(['start' => now()->addDay()->startOfDay()->subMinute()])->saveQuietly();
+
+        // only someone whose schedule that day has started
+        Sanctum::actingAs($rui);
+        $this->getJson($this->board(0))->assertJsonPath('data.can.report', false);
+        $this->postJson($this->board(0) . '/messages', ['body' => 'Correu bem', 'report' => true])->assertUnprocessable()->assertJsonValidationErrors('report');
+
+        Sanctum::actingAs($olga);
+        $this->getJson($this->board(0))->assertJsonPath('data.can.report', true);
+        $data = $this->postJson($this->board(0) . '/messages', ['body' => 'Correu tudo bem. O Pikel estava estranho.', 'report' => true])
+            ->assertCreated()->json('data');
+        $this->assertSame('report', $data['kind']);
+        $this->assertNull($data['pinned_until']);
+
+        // everyone who reads the board, at once; not who cannot read it, not the author
+        Notification::assertSentTo([$rui, $tomorrow], DayReportPosted::class);
+        Notification::assertNotSentTo([$notOnIt, $olga], DayReportPosted::class);
+        Notification::assertNotSentTo([$rui, $tomorrow], DayMessagePosted::class);
+
+        // the next day's board shows it
+        $this->getJson($this->board(1))
+            ->assertJsonCount(1, 'data.previous_reports')
+            ->assertJsonPath('data.previous_reports.0.body', 'Correu tudo bem. O Pikel estava estranho.');
+        $this->getJson($this->board(2))->assertJsonCount(0, 'data.previous_reports');
+    }
+
+    public function test_the_board_says_who_is_on_that_day(): void
+    {
+        $olga = $this->volunteer('Olga');
+        $maria = $this->volunteer('Maria');
+        $rejected = $this->volunteer('Rejeitado');
+        $schedule = $this->schedule($olga, ScheduleStatus::Approved);
+        $this->participant($schedule, $maria);
+        $this->schedule($rejected, ScheduleStatus::Rejected);
+
+        Sanctum::actingAs($olga);
+        $board = $this->getJson($this->board())->assertOk()->json('data');
+
+        $this->assertEqualsCanonicalizing(['Olga', 'Maria'], array_column($board['people'], 'name'));
+        $this->assertSame(31, $board['pin_max_days']);
+        $this->assertFalse($board['can']['report']);
     }
 
     public function test_a_mention_reaches_someone_not_on_the_schedule_instead_of_the_usual_notice(): void
@@ -314,42 +408,43 @@ class DayBoardTest extends TestCase
         $this->assertNotContains($marta->id, array_column($board, 'id'));
     }
 
-    public function test_the_admin_panel_leaves_notices_and_shows_the_day_board(): void
+    public function test_the_admin_panel_pins_and_shows_the_day_board(): void
     {
         $admin = $this->admin();
         $confirmed = $this->volunteer('Olga');
         $this->schedule($confirmed, ScheduleStatus::Approved);
         $walks = ScheduleType::create(['name' => 'Passeios', 'color' => '#445566', 'status' => true, 'range' => true, 'all_day' => false, 'primary' => false]);
+        $manager = \App\Filament\Resources\ScheduleTypes\RelationManagers\DayMessagesRelationManager::class;
+        $page = \App\Filament\Resources\ScheduleTypes\Pages\ViewScheduleType::class;
 
         $this->actingAs($admin);
         \Filament\Facades\Filament::setCurrentPanel('admin');
 
-        // a type without a shared board has neither tab
-        $this->assertFalse(\App\Filament\Resources\ScheduleTypes\RelationManagers\DayNoticesRelationManager::canViewForRecord($walks, \App\Filament\Resources\ScheduleTypes\Pages\ViewScheduleType::class));
-        $this->assertTrue(\App\Filament\Resources\ScheduleTypes\RelationManagers\DayNoticesRelationManager::canViewForRecord($this->shelter, \App\Filament\Resources\ScheduleTypes\Pages\ViewScheduleType::class));
+        // a type without a shared board has no tab
+        $this->assertFalse($manager::canViewForRecord($walks, $page));
+        $this->assertTrue($manager::canViewForRecord($this->shelter, $page));
 
-        \Livewire\Livewire::test(\App\Filament\Resources\ScheduleTypes\RelationManagers\DayNoticesRelationManager::class, [
-            'ownerRecord' => $this->shelter, 'pageClass' => \App\Filament\Resources\ScheduleTypes\Pages\ViewScheduleType::class,
-        ])
-            ->mountTableAction('leaveNotice')
-            // the next day by default
-            ->assertTableActionDataSet(['date' => $this->day(1)])
-            ->setTableActionData(['body' => "@[Olga]({$confirmed->id}) traz a chave"])
+        \Livewire\Livewire::test($manager, ['ownerRecord' => $this->shelter, 'pageClass' => $page])
+            ->mountTableAction('postDayMessage')
+            ->setTableActionData(['date' => $this->day(1), 'body' => "@[Olga]({$confirmed->id}) traz a chave", 'pinned' => true])
             ->callMountedTableAction()
             ->assertHasNoTableActionErrors();
 
-        $notice = DayNotice::query()->sole();
-        $this->assertSame($this->day(1), $notice->until_date->toDateString());
+        $pin = DayMessage::query()->sole();
+        $this->assertSame($this->day(1), $pin->pinned_until->toDateString());
+        // mentioned: told once, as a mention
         Notification::assertSentTo($confirmed, MentionedYou::class);
+        Notification::assertNotSentTo($confirmed, DayPinsPosted::class);
 
-        $message = \App\Models\DayMessage::create(['schedule_type_id' => $this->shelter->id, 'date' => $this->day(1), 'user_id' => $confirmed->id, 'body' => 'Do painel']);
-        \Livewire\Livewire::test(\App\Filament\Resources\ScheduleTypes\RelationManagers\DayMessagesRelationManager::class, [
-            'ownerRecord' => $this->shelter, 'pageClass' => \App\Filament\Resources\ScheduleTypes\Pages\ViewScheduleType::class,
-        ])
-            ->assertCanSeeTableRecords([$message])
-            ->callTableAction('deleteDayMessage', $message);
+        \Livewire\Livewire::test($manager, ['ownerRecord' => $this->shelter, 'pageClass' => $page])
+            ->assertCanSeeTableRecords([$pin])
+            ->callTableAction('pinDayMessage', $pin, ['pinned_until' => $this->day(2)])
+            ->assertHasNoTableActionErrors();
+        $this->assertSame($this->day(2), $pin->refresh()->pinned_until->toDateString());
 
-        $this->assertSoftDeleted('day_messages', ['id' => $message->id]);
+        \Livewire\Livewire::test($manager, ['ownerRecord' => $this->shelter, 'pageClass' => $page])
+            ->callTableAction('deleteDayMessage', $pin);
+        $this->assertSoftDeleted('day_messages', ['id' => $pin->id]);
     }
 
     public function test_the_admin_picker_searches_who_may_be_mentioned(): void
@@ -377,21 +472,23 @@ class DayBoardTest extends TestCase
         $this->assertSame(['Olga'], array_column($field->getMentionResults(''), 'name'));
     }
 
-    public function test_the_agenda_learns_which_days_have_notices(): void
+    public function test_the_agenda_learns_which_days_have_pins(): void
     {
         $author = $this->volunteer('Rui');
         Sanctum::actingAs($author);
-        $this->postJson(self::URL . "/board/{$this->shelter->id}/notices", ['date' => $this->day(1), 'until_date' => $this->day(2), 'body' => 'A'])->assertCreated();
-        $this->postJson(self::URL . "/board/{$this->shelter->id}/notices", ['date' => $this->day(2), 'body' => 'B'])->assertCreated();
+        $a = $this->postOn(1, ['body' => 'A', 'pinned' => true]);
+        $this->postJson($this->pinUrl(1, $a), ['pinned_until' => $this->day(2)])->assertOk();
+        $this->postOn(2, ['body' => 'B', 'pinned' => true]);
+        $this->postOn(3, ['body' => 'Não fixada']);
 
         $data = $this->getJson(self::URL . '/board-days?from=' . $this->day(0) . '&to=' . $this->day(6))->assertOk()->json('data');
 
         $this->assertSame([['id' => $this->shelter->id, 'name' => 'Abrigo', 'color' => '#112233']], $data['types']);
-        $counts = collect($data['notices'])->mapWithKeys(fn($row) => [$row['date'] => $row['count']])->all();
+        $counts = collect($data['pins'])->mapWithKeys(fn($row) => [$row['date'] => $row['count']])->all();
         $this->assertSame([$this->day(1) => 1, $this->day(2) => 2], $counts);
     }
 
-    public function test_a_mention_in_a_day_message_or_notice(): void
+    public function test_a_mention_in_a_day_message_or_pin(): void
     {
         $coordinator = $this->volunteer('Carla');
         $onTheDay = $this->volunteer('Olga');
@@ -404,16 +501,15 @@ class DayBoardTest extends TestCase
         Notification::assertSentTo([$coordinator, $onTheDay], MentionedYou::class);
         Notification::assertNotSentTo($onTheDay, DayMessagePosted::class);
 
-        // a notice: the mentioned person who is confirmed is not told a second time
-        $this->postJson(self::URL . "/board/{$this->shelter->id}/notices", [
-            'date' => $this->day(1), 'body' => "@[Olga]({$onTheDay->id}) o remédio",
-        ])->assertCreated();
+        // a pin: the mentioned person who is confirmed is not told a second time, nor when it is extended
+        $id = $this->postOn(1, ['body' => "@[Olga]({$onTheDay->id}) o remédio", 'pinned' => true]);
+        $this->postJson($this->pinUrl(1, $id), ['pinned_until' => $this->day(2)])->assertOk();
 
         Notification::assertSentToTimes($onTheDay, MentionedYou::class, 2);
-        Notification::assertNotSentTo($onTheDay, DayNoticePosted::class);
+        Notification::assertNotSentTo($onTheDay, DayPinsPosted::class);
     }
 
-    public function test_the_schedule_list_counts_the_day_boards_messages_and_notices(): void
+    public function test_the_schedule_list_counts_the_day_boards_messages_and_pins(): void
     {
         $olga = $this->volunteer('Olga');
         $tomorrow = $this->schedule($olga, ScheduleStatus::Approved, 1);
@@ -422,19 +518,29 @@ class DayBoardTest extends TestCase
         $walk = $this->schedule($olga, ScheduleStatus::Approved, 1, $walks);
 
         DayBoard::postMessage($this->shelter, $this->day(1), $olga, 'Um');
-        DayBoard::postMessage($this->shelter, $this->day(1), $olga, 'Dois');
+        DayBoard::postMessage($this->shelter, $this->day(1), $olga, 'Só amanhã', pinned: true);
         DayBoard::postMessage($this->shelter, $this->day(2), $olga, 'Outro dia');
-        DayNotice::create(['schedule_type_id' => $this->shelter->id, 'date' => $this->day(1), 'until_date' => $this->day(1), 'user_id' => $olga->id, 'body' => 'Só amanhã']);
-        DayNotice::create(['schedule_type_id' => $this->shelter->id, 'date' => $this->day(0), 'until_date' => $this->day(5), 'user_id' => $olga->id, 'body' => 'Toda a semana']);
+        $week = DayBoard::postMessage($this->shelter, $this->day(0), $olga, 'Toda a semana', pinned: true);
+        DayBoard::pin($week, $this->day(5));
 
         Sanctum::actingAs($olga);
         $rows = collect($this->getJson(self::URL . '?filter[mine]=1&per_page=50')->assertOk()->json('data'))->keyBy('id');
 
         $this->assertSame(2, $rows[$tomorrow->id]['day_messages_count']);
-        $this->assertSame(2, $rows[$tomorrow->id]['day_notices_count']);
+        $this->assertSame(2, $rows[$tomorrow->id]['day_pins_count']);
         $this->assertSame(0, $rows[$later->id]['day_messages_count']);
-        $this->assertSame(1, $rows[$later->id]['day_notices_count']);
+        $this->assertSame(1, $rows[$later->id]['day_pins_count']);
         $this->assertArrayNotHasKey('day_messages_count', $rows[$walk->id]);
+    }
+
+    public function test_the_app_tells_the_board_notifications_apart(): void
+    {
+        $kinds = (new \ReflectionClassConstant(\App\Http\Controllers\Api\NotificationController::class, 'KINDS'))->getValue();
+
+        $this->assertSame('day_message', $kinds[DayMessagePosted::class]);
+        $this->assertSame('day_pin', $kinds[DayPinsPosted::class]);
+        $this->assertSame('day_report', $kinds[DayReportPosted::class]);
+        $this->assertSame('mention', $kinds[MentionedYou::class]);
     }
 
     public function test_whoever_wrote_in_a_schedule_thread_hears_of_the_replies_until_its_day_passes(): void

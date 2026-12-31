@@ -2,15 +2,12 @@
 namespace App\Filament\Resources\Schedules\Api\Handlers;
 
 use App\Filament\Resources\Schedules\Api\Transformers\DayMessageTransformer;
-use App\Filament\Resources\Schedules\Api\Transformers\DayNoticeTransformer;
 use App\Filament\Resources\Schedules\ScheduleResource;
 use App\Http\Handlers\ApprovedHandler;
 use App\Http\Handlers\Concerns\HandlesDayBoard;
-use App\Models\DayNotice;
-use App\Models\ScheduleMessage;
+use App\Models\DayMessage;
 use App\Services\DayBoard;
 use Illuminate\Http\Request;
-use Rupadana\ApiService\Http\Handlers;
 
 class DayBoardHandler extends ApprovedHandler
 {
@@ -29,8 +26,11 @@ class DayBoardHandler extends ApprovedHandler
      * A day board
      *
      * The shared board of a type on one day (types with `shared_day_messages`, e.g. the shelter):
-     * the notices covering that day and the day's messages, oldest first. For whoever sees the
-     * shared agenda or is on one of that day's schedules; otherwise not found.
+     * the pins on top of that day (`pins`, also from earlier days pinned until this one), the day's
+     * messages oldest first (its own pins and reports among them), the reports of the day before
+     * (`previous_reports`), and who is on that day (`people`, who reads it besides the shared
+     * agenda). `can.report`: the viewer may tell how the day went. For whoever sees the shared
+     * agenda or is on one of that day's schedules; otherwise not found.
      *
      * @param Request $request
      * @return \Illuminate\Http\JsonResponse
@@ -45,8 +45,10 @@ class DayBoardHandler extends ApprovedHandler
             return static::sendNotFoundResponse();
         }
 
-        $notices = DayNotice::query()->covering($type->id, $day)
-            ->with(DayNoticeTransformer::RELATIONS)
+        $relations = DayMessageTransformer::RELATIONS;
+
+        $pins = DayMessage::query()->pinnedOn($type->id, $day)
+            ->with($relations)
             ->orderBy('date')->orderBy('id')
             ->get()
             ->each->setRelation('schedule_type', $type);
@@ -54,20 +56,30 @@ class DayBoardHandler extends ApprovedHandler
         $messages = $type->day_messages()
             ->withTrashed()
             ->whereDate('date', $day)
-            ->with(DayMessageTransformer::RELATIONS)
+            ->with($relations)
             ->oldest()->orderBy('id')
             ->get()
             ->each->setRelation('schedule_type', $type);
+
+        $reports = DayBoard::reportsBefore($type, $day)->load($relations)->each->setRelation('schedule_type', $type);
+
+        $people = DayBoard::people($type->id, [$day], DayBoard::ON_THE_DAY)
+            ->map(fn(array $entry) => ['id' => $entry['user']->id, 'name' => $entry['user']->name])
+            ->values();
 
         return response()->json([
             'data' => [
                 'type' => ['id' => $type->id, 'name' => $type->name, 'color' => $type->color],
                 'date' => $day,
-                // a notice is left from today on; the form starts on the next day
                 'today' => DayBoard::today(),
-                'notice_max_days' => DayBoard::noticeMaxDays(),
-                'notices' => DayNoticeTransformer::collection($notices),
+                'pin_max_days' => DayBoard::pinMaxDays(),
+                'people' => $people,
+                'pins' => DayMessageTransformer::collection($pins),
                 'messages' => DayMessageTransformer::collection($messages),
+                'previous_reports' => DayMessageTransformer::collection($reports),
+                'can' => [
+                    'report' => DayBoard::mayReport($actor, $type, $day),
+                ],
             ],
         ]);
     }

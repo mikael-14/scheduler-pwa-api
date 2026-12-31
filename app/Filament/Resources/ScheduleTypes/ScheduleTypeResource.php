@@ -64,8 +64,7 @@ class ScheduleTypeResource extends Resource
         return [
             // the type's audit log, on its view page (view_any_audit)
             RelationManagers\AuditsRelationManager::class,
-            // types with a shared day board: its notices and its days' messages (DayBoard)
-            RelationManagers\DayNoticesRelationManager::class,
+            // types with a shared day board: its days' messages, pins and reports (DayBoard)
             RelationManagers\DayMessagesRelationManager::class,
         ];
     }

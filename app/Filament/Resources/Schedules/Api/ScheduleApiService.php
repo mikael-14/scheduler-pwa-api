@@ -27,15 +27,13 @@ class ScheduleApiService extends ApiService
             Handlers\PostMessageHandler::class,
             Handlers\UpdateMessageHandler::class,
             Handlers\DeleteMessageHandler::class,
-            // the day board of types that share one (DayBoard): its messages and notices
+            // the day board of types that share one (DayBoard): its messages, pins and reports
             Handlers\DayBoardHandler::class,
             Handlers\PostDayMessageHandler::class,
             Handlers\UpdateDayMessageHandler::class,
             Handlers\DeleteDayMessageHandler::class,
-            Handlers\PostDayNoticeHandler::class,
-            Handlers\UpdateDayNoticeHandler::class,
-            Handlers\DeleteDayNoticeHandler::class,
-            Handlers\SeenDayNoticeHandler::class,
+            Handlers\PinDayMessageHandler::class,
+            Handlers\SeenDayMessageHandler::class,
             // the @ picker and the agenda's boards; before DetailHandler, whose `/{id}` would otherwise swallow them
             Handlers\MentionableHandler::class,
             Handlers\BoardDaysHandler::class,

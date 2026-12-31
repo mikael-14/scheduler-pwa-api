@@ -3,7 +3,7 @@ namespace App\Filament\Resources\Schedules\Api\Handlers;
 
 use App\Filament\Resources\Schedules\ScheduleResource;
 use App\Http\Handlers\ApprovedHandler;
-use App\Models\DayNotice;
+use App\Models\DayMessage;
 use App\Models\ScheduleType;
 use App\Services\DayBoard;
 use Carbon\Carbon;
@@ -27,8 +27,8 @@ class BoardDaysHandler extends ApprovedHandler
     /**
      * Day boards in a range
      *
-     * For the agenda: the types that share a day board (`types`), and how many notices each
-     * of them has on each day from `from` to `to` (`notices`: only the days that have some).
+     * For the agenda: the types that share a day board (`types`), and how many pinned messages
+     * each of them has on top of each day from `from` to `to` (`pins`: only the days that have some).
      * Empty for whoever does not see the shared agenda.
      *
      * @param Request $request
@@ -45,7 +45,7 @@ class BoardDaysHandler extends ApprovedHandler
         $to = min($data['to'], Carbon::parse($from)->addDays(self::MAX_DAYS - 1)->toDateString());
 
         if (! $request->user()->can('view_any_schedule')) {
-            return response()->json(['data' => ['types' => [], 'notices' => []]]);
+            return response()->json(['data' => ['types' => [], 'pins' => []]]);
         }
 
         $types = ScheduleType::query()
@@ -55,22 +55,23 @@ class BoardDaysHandler extends ApprovedHandler
             ->get(['id', 'name', 'color']);
 
         $counts = [];
-        DayNotice::query()
+        DayMessage::query()
             ->whereIn('schedule_type_id', $types->pluck('id'))
+            ->whereNotNull('pinned_until')
             ->whereDate('date', '<=', $to)
-            ->whereDate('until_date', '>=', $from)
-            ->get(['id', 'schedule_type_id', 'date', 'until_date'])
-            ->each(function (DayNotice $notice) use ($from, $to, &$counts) {
-                $start = max($notice->date->toDateString(), $from);
-                $end = min($notice->until_date->toDateString(), $to);
+            ->whereDate('pinned_until', '>=', $from)
+            ->get(['id', 'schedule_type_id', 'date', 'pinned_until'])
+            ->each(function (DayMessage $pin) use ($from, $to, &$counts) {
+                $start = max($pin->date->toDateString(), $from);
+                $end = min($pin->pinned_until->toDateString(), $to);
 
                 foreach (CarbonPeriod::create($start, $end) as $day) {
-                    $key = $notice->schedule_type_id . '|' . $day->toDateString();
+                    $key = $pin->schedule_type_id . '|' . $day->toDateString();
                     $counts[$key] = ($counts[$key] ?? 0) + 1;
                 }
             });
 
-        $notices = collect($counts)->map(function (int $count, string $key) {
+        $pins = collect($counts)->map(function (int $count, string $key) {
             [$typeId, $day] = explode('|', $key);
 
             return ['type_id' => (int) $typeId, 'date' => $day, 'count' => $count];
@@ -78,7 +79,7 @@ class BoardDaysHandler extends ApprovedHandler
 
         return response()->json(['data' => [
             'types' => $types->map(fn(ScheduleType $type) => $type->only(['id', 'name', 'color']))->values(),
-            'notices' => $notices,
+            'pins' => $pins,
             'today' => DayBoard::today(),
         ]]);
     }
