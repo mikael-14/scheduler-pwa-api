@@ -34,8 +34,12 @@ use Illuminate\Support\Collection;
  */
 class DayBoard
 {
-    /** The statuses whose people are "on" a day: told about its messages. */
-    public const ON_THE_DAY = [ScheduleStatus::Pending, ScheduleStatus::Approved];
+    /**
+     * The statuses whose people are "on" a day: they read its board, are told about its messages
+     * and may tell how it went. Completed too: a shift that ended (CompleteSchedules) was on that
+     * day, and is who reports on it.
+     */
+    public const ON_THE_DAY = [ScheduleStatus::Pending, ScheduleStatus::Approved, ScheduleStatus::Completed];
 
     public static function isEnabled(?ScheduleType $type): bool
     {
@@ -229,11 +233,14 @@ class DayBoard
             ->with(['user', 'schedule_users.user'])
             ->orderBy('start')
             ->get()
-            ->each(function (Schedule $schedule) use ($people) {
+            ->each(function (Schedule $schedule) use ($people, $statuses) {
                 $day = static::dayOf($schedule);
 
+                // its people count by their own status (one who cancelled or was refused is not on it)
                 collect([$schedule->user])
-                    ->merge($schedule->schedule_users->pluck('user'))
+                    ->merge($schedule->schedule_users
+                        ->filter(fn($participant) => in_array($participant->status, $statuses, true))
+                        ->pluck('user'))
                     ->filter(fn(?User $person) => $person && $person->status && $person->approved_at)
                     ->each(function (User $person) use ($people, $day) {
                         if (! $people->has($person->id)) {

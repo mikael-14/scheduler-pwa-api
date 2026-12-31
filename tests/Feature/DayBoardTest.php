@@ -341,6 +341,23 @@ class DayBoardTest extends TestCase
         $this->assertFalse($board['can']['report']);
     }
 
+    public function test_a_completed_shift_is_still_on_its_day_and_may_tell_how_it_went(): void
+    {
+        $olga = $this->volunteer('Olga');
+        $maria = $this->volunteer('Maria');
+        $left = $this->volunteer('Saiu');
+        // yesterday's shift, closed by CompleteSchedules
+        $schedule = $this->schedule($olga, ScheduleStatus::Completed, -1);
+        $this->participant($schedule, $maria);
+        $this->participant($schedule, $left)->update(['status' => ScheduleStatus::Cancelled]);
+
+        Sanctum::actingAs($olga);
+        $board = $this->getJson($this->board(-1))->assertOk()->json('data');
+
+        $this->assertEqualsCanonicalizing(['Olga', 'Maria'], array_column($board['people'], 'name'));
+        $this->assertTrue($board['can']['report']);
+    }
+
     public function test_a_mention_reaches_someone_not_on_the_schedule_instead_of_the_usual_notice(): void
     {
         $owner = $this->volunteer('Olga');
